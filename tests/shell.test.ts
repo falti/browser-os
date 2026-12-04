@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { FileSystem, Volume } from '../src/fs';
-import { Shell } from '../src/shell';
+import { Shell, ShellError } from '../src/shell';
 import { MemoryBackend } from '../src/storage/backend';
 
 let fs: FileSystem;
@@ -281,5 +281,31 @@ describe('execute', () => {
   it('reports a missing script', () => {
     expect(fail('execute Nothing')).toBe('Nothing: Object not found');
     expect(fail('execute')).toBe('Required argument missing');
+  });
+});
+
+describe('newshell and endshell', () => {
+  it('ask the window around the Shell', () => {
+    const calls: string[] = [];
+    shell = new Shell(fs, {
+      host: { newShell: () => calls.push('new'), exit: () => calls.push('exit') },
+    });
+    run('newshell');
+    run('endshell');
+    run('exit');
+    expect(calls).toEqual(['new', 'exit', 'exit']);
+  });
+
+  it('fail politely without a window system, or when the host refuses', () => {
+    expect(fail('newshell')).toBe('newshell: No window system');
+    expect(fail('endshell')).toBe('endshell: No window system');
+    shell = new Shell(fs, {
+      host: {
+        newShell: () => {
+          throw new ShellError('Too many Shells');
+        },
+      },
+    });
+    expect(fail('newshell')).toBe('Too many Shells');
   });
 });

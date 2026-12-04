@@ -9,6 +9,14 @@ export class ShellError extends Error {
   }
 }
 
+/** Things only the window around a Shell can do. Each may throw ShellError to refuse. */
+export interface ShellHost {
+  /** Opens another Shell window. */
+  newShell?(): void;
+  /** Closes this Shell's window. */
+  exit?(): void;
+}
+
 export interface CommandContext {
   fs: FileSystem;
   /** The current directory, absolute. Assigning it changes directory. */
@@ -17,6 +25,8 @@ export interface CommandContext {
   print(text: string): void;
   /** Asks the window to clear its scrollback. */
   clear(): void;
+  /** What the surrounding window system offers; empty when there is none. */
+  host: ShellHost;
   /** Runs each line of `text` as a command and stops at the first that fails. False if one did. */
   runScript(text: string): boolean;
 }
@@ -253,6 +263,26 @@ export const COMMANDS = new Map<string, Command>(
       },
     },
 
+    newshell: {
+      usage: 'newshell',
+      summary: 'Open another Shell window',
+      run(ctx, args) {
+        expect(args, 0, 0);
+        if (!ctx.host.newShell) throw new ShellError('newshell: No window system');
+        ctx.host.newShell();
+      },
+    },
+
+    endshell: {
+      usage: 'endshell',
+      summary: 'Close this Shell window',
+      run(ctx, args) {
+        expect(args, 0, 0);
+        if (!ctx.host.exit) throw new ShellError('endshell: No window system');
+        ctx.host.exit();
+      },
+    },
+
     cls: {
       usage: 'cls',
       summary: 'Clear the window',
@@ -284,4 +314,5 @@ export const ALIASES = new Map<string, string>([
   ['cp', 'copy'],
   ['mv', 'rename'],
   ['clear', 'cls'],
+  ['exit', 'endshell'],
 ]);

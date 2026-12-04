@@ -21,21 +21,40 @@ body {
   position: relative;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 
-.shell-window {
+.desktop__icons {
   position: absolute;
-  left: 48px;
-  top: 32px;
-  width: min(720px, calc(100% - 96px));
-  height: min(440px, calc(100% - 64px));
+  top: 16px;
+  right: 16px;
+  flex-direction: column;
 }
 
-.shell-window .window__body {
+/* Windows: the window manager sets left, top, width, height and z-index inline. */
+.desktop__area > .window {
+  position: absolute;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.desktop__area .window__titlebar {
+  cursor: default;
+  user-select: none;
+  touch-action: none; /* dragging the bar moves the window, not the page */
+}
+
+.desktop__area .window__body {
   min-height: 0;
 }
 
-.shell-window__screen {
+.desktop__area .window__size {
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+/* Shell view */
+.shell-view {
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -43,16 +62,16 @@ body {
   white-space: normal; /* .shell is "pre"; only the rows below keep their blanks */
 }
 
-.shell-window__log,
-.shell-window__line {
+.shell-view__log,
+.shell-view__line {
   white-space: pre;
 }
 
-.shell-window__line {
+.shell-view__line {
   display: flex;
 }
 
-.shell-window__input {
+.shell-view__input {
   flex: 1;
   min-width: 0;
   padding: 0;
@@ -65,19 +84,10 @@ body {
 }
 
 /* The block caret shows the focus; the dotted outline would cut through the line above. */
-.shell-window__input:focus-visible {
+.shell-view__input:focus-visible {
   outline: none;
 }
 
-.shell-window__error {
+.shell-view__error {
   font-weight: 700;
-}
-
-@media (max-width: 767px) {
-  .shell-window {
-    left: 8px;
-    top: 8px;
-    width: calc(100% - 16px);
-    height: calc(100% - 16px);
-  }
 }

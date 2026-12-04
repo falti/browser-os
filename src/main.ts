@@ -5,7 +5,7 @@ import { createFileSystem } from './boot';
 import { mountDesktop } from './ui/desktop';
 
 const fs = createFileSystem();
-const shell = mountDesktop(document.getElementById('screen')!, fs);
+mountDesktop(document.getElementById('screen')!, fs);
 
 // For poking around from the browser console.
-Object.assign(globalThis, { bos: { fs, shell } });
+Object.assign(globalThis, { bos: { fs } });

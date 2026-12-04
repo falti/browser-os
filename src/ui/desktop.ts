@@ -1,16 +1,25 @@
 import type { FileSystem } from '../fs';
 import { STARTUP_SEQUENCE } from '../seed';
-import { Shell } from '../shell';
-import { createShellWindow } from './shell-window';
+import { Shell, ShellError } from '../shell';
+import { createShellView } from './shell-view';
+import { WindowManager, type ManagedWindow } from './window-manager';
 
-/** Builds the screen: the title bar and, for now, one Shell window on the desktop. */
-export function mountDesktop(root: HTMLElement, fs: FileSystem): Shell {
+/** Also what stops a Startup-Sequence that says "newshell" from opening windows forever. */
+const MAX_SHELLS = 8;
+
+// A terminal in the design system's pixel style: black screen, a prompt and an orange cursor.
+const SHELL_ICON = `<svg viewBox="0 0 24 20" aria-hidden="true"><rect x="2" y="2" width="20" height="16" stroke-width="1" style="fill:var(--text);stroke:var(--text)"/><rect x="4" y="5" width="2" height="2" style="fill:var(--surface)"/><rect x="6" y="7" width="2" height="2" style="fill:var(--surface)"/><rect x="4" y="9" width="2" height="2" style="fill:var(--surface)"/><rect x="10" y="13" width="6" height="2" style="fill:var(--accent)"/></svg>`;
+
+/** Builds the screen: the title bar, the desktop with its icons, and a first Shell window. */
+export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
   root.className = 'wb-screen desktop';
   root.innerHTML = `
     <div class="screenbar"><span class="screenbar__text"></span></div>
-    <main class="desktop__area"></main>`;
+    <main class="desktop__area"><div class="wb-icons desktop__icons"><button class="wb-icon" type="button" aria-pressed="false" title="Double-click to open">${SHELL_ICON}<span class="wb-icon__label">Shell</span></button></div></main>`;
   const title = root.querySelector<HTMLElement>('.screenbar__text')!;
   const area = root.querySelector<HTMLElement>('.desktop__area')!;
+  const shellIcon = root.querySelector<HTMLElement>('.wb-icon')!;
+  const windows = new WindowManager(area);
 
   const showFreeSpace = () => {
     const free = fs
@@ -20,10 +29,54 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): Shell {
     title.textContent = `Browser OS 0.1   Free: ${free}`;
   };
 
-  const shell = new Shell(fs, { cwd: 'Work:' });
-  const shellWindow = createShellWindow(shell, { onCommand: showFreeSpace, startup: STARTUP_SEQUENCE });
-  area.append(shellWindow);
+  /** Process numbers in use; a closed Shell's number is handed out again, as on the Amiga. */
+  const processes = new Set<number>();
+
+  /** Opens a Shell window, or returns false when there are too many already. */
+  const openShell = (): boolean => {
+    if (processes.size >= MAX_SHELLS) return false;
+    let process = 1;
+    while (processes.has(process)) process++;
+    processes.add(process);
+
+    let win: ManagedWindow | undefined;
+    const shell = new Shell(fs, {
+      cwd: 'Work:',
+      process,
+      host: {
+        newShell: () => {
+          if (!openShell()) throw new ShellError('Too many Shells');
+        },
+        exit: () => win?.close(),
+      },
+    });
+    const view = createShellView(shell, { onCommand: showFreeSpace });
+    win = windows.open({
+      title: 'Shell',
+      content: view.element,
+      width: 720,
+      height: 440,
+      onFocus: view.focus,
+      onClose: () => processes.delete(process),
+    });
+    if (fs.exists(STARTUP_SEQUENCE)) view.run(`execute "${STARTUP_SEQUENCE}"`);
+    return true;
+  };
+
+  // One click selects an icon, a double click opens it. The keyboard and a finger open at once.
+  let pointerType = 'mouse';
+  shellIcon.addEventListener('pointerdown', (event) => {
+    pointerType = event.pointerType;
+  });
+  shellIcon.addEventListener('click', (event) => {
+    const opens = event.detail === 0 || event.detail >= 2 || pointerType === 'touch';
+    shellIcon.setAttribute('aria-pressed', String(!opens));
+    if (opens) openShell();
+  });
+  area.addEventListener('pointerdown', (event) => {
+    if (!shellIcon.contains(event.target as Node)) shellIcon.setAttribute('aria-pressed', 'false');
+  });
+
   showFreeSpace();
-  shellWindow.querySelector('input')?.focus();
-  return shell;
+  openShell();
 }

@@ -1,5 +1,5 @@
 import { FsError, resolvePath, type FileSystem } from '../fs';
-import { ALIASES, COMMANDS, ShellError, type CommandContext } from './commands';
+import { ALIASES, COMMANDS, ShellError, type CommandContext, type ShellHost } from './commands';
 import { tokenize, type Token } from './tokenize';
 
 export interface ShellResult {
@@ -15,6 +15,8 @@ export interface ShellOptions {
   cwd?: string;
   /** The number shown in the prompt. */
   process?: number;
+  /** What the window around this Shell can do for it (newshell, endshell). */
+  host?: ShellHost;
 }
 
 const MAX_SCRIPT_DEPTH = 8;
@@ -31,6 +33,7 @@ interface Redirect {
 export class Shell {
   cwd: string;
   private readonly process: number;
+  private readonly host: ShellHost;
 
   constructor(
     readonly fs: FileSystem,
@@ -38,6 +41,7 @@ export class Shell {
   ) {
     this.cwd = fs.realPath(options.cwd ?? `${fs.volumes()[0]?.name ?? ''}:`);
     this.process = options.process ?? 1;
+    this.host = options.host ?? {};
   }
 
   get prompt(): string {
@@ -67,6 +71,7 @@ export class Shell {
       const shell = this;
       const ctx: CommandContext = {
         fs: this.fs,
+        host: this.host,
         get cwd() {
           return shell.cwd;
         },
