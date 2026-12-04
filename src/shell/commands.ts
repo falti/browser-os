@@ -15,6 +15,8 @@ export interface ShellHost {
   newShell?(): void;
   /** Closes this Shell's window. */
   exit?(): void;
+  /** Opens the text editor on a file, given as an absolute path. The file need not exist yet. */
+  edit?(path: string): void;
 }
 
 export interface CommandContext {
@@ -283,6 +285,18 @@ export const COMMANDS = new Map<string, Command>(
       },
     },
 
+    ed: {
+      usage: 'ed <file>',
+      summary: 'Edit a text file in a window',
+      run(ctx, args) {
+        const [name] = expect(args, 1, 1);
+        if (!ctx.host.edit) throw new ShellError('ed: No window system');
+        const path = resolvePath(name!, ctx.cwd);
+        if (ctx.fs.exists(path) && ctx.fs.stat(path).type === 'dir') throw new FsError('not-file', name);
+        ctx.host.edit(path);
+      },
+    },
+
     cls: {
       usage: 'cls',
       summary: 'Clear the window',
@@ -315,4 +329,5 @@ export const ALIASES = new Map<string, string>([
   ['mv', 'rename'],
   ['clear', 'cls'],
   ['exit', 'endshell'],
+  ['edit', 'ed'],
 ]);

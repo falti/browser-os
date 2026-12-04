@@ -309,3 +309,22 @@ describe('newshell and endshell', () => {
     expect(fail('newshell')).toBe('Too many Shells');
   });
 });
+
+describe('ed', () => {
+  it('hands the window system an absolute path, also for a file that is not there yet', () => {
+    const edited: string[] = [];
+    shell = new Shell(fs, { cwd: 'Work:', host: { edit: (path) => edited.push(path) } });
+    fs.writeFile('Work:Notes', 'x');
+    run('ed Notes');
+    run('edit RAM:New.txt');
+    expect(edited).toEqual(['Work:Notes', 'RAM:New.txt']);
+  });
+
+  it('refuses a directory, a missing name and a missing window system', () => {
+    expect(fail('ed Work:Notes')).toBe('ed: No window system');
+    shell = new Shell(fs, { cwd: 'Work:', host: { edit: () => {} } });
+    fs.makeDir('Work:Drawer');
+    expect(fail('ed Drawer')).toBe('Drawer: Object is not a file');
+    expect(fail('ed')).toBe('Required argument missing');
+  });
+});

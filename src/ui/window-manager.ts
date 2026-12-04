@@ -11,12 +11,19 @@ export interface WindowOptions {
   height?: number;
   /** Called when the window is activated, to put the keyboard focus where it belongs. */
   onFocus?: () => void;
+  /**
+   * Asked when the user closes the window (close gadget, Window menu). Return false to keep
+   * it open, e.g. to ask about unsaved changes first. `close()` on the handle does not ask.
+   */
+  canClose?: () => boolean;
   onClose?: () => void;
 }
 
 export interface ManagedWindow {
   readonly element: HTMLElement;
+  /** Closes the window at once, without asking `canClose`. */
   close(): void;
+  setTitle(title: string): void;
   /** Brings the window to the front and makes it the active one. */
   activate(): void;
 }
@@ -91,7 +98,7 @@ export class WindowManager {
     };
 
     const actions: Record<string, () => void> = {
-      close: () => this.close(win),
+      close: () => this.requestClose(win),
       zoom: () => this.zoom(win),
       depth: () => this.changeDepth(win),
     };
@@ -132,7 +139,15 @@ export class WindowManager {
         this.place(win, resizeRect(origin, origin.width + dx, origin.height + dy, this.areaSize, MIN_SIZE));
     });
 
-    win.handle = { element, close: () => this.close(win), activate: () => this.activate(win) };
+    win.handle = {
+      element,
+      close: () => this.close(win),
+      activate: () => this.activate(win),
+      setTitle: (title) => {
+        element.setAttribute('aria-label', title);
+        element.querySelector('.window__title')!.textContent = title;
+      },
+    };
     this.area.append(element);
     this.place(win, win.rect);
     this.activate(win);
@@ -156,7 +171,7 @@ export class WindowManager {
 
   // What the Window menu does, each to the active window.
   closeActive(): void {
-    if (this.active) this.close(this.active);
+    if (this.active) this.requestClose(this.active);
   }
 
   zoomActive(): void {
@@ -226,6 +241,10 @@ export class WindowManager {
     const top = this.stack.top;
     if (top) this.activate(top);
     else this.setActive(null);
+  }
+
+  private requestClose(win: Win): void {
+    if (win.options.canClose?.() ?? true) this.close(win);
   }
 
   private close(win: Win): void {

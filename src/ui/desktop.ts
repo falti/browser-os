@@ -1,14 +1,14 @@
-import { FsError, type FileSystem } from '../fs';
+import { FsError, resolvePath, type FileSystem } from '../fs';
 import { STARTUP_SEQUENCE } from '../seed';
 import { Shell, ShellError } from '../shell';
 import { createAboutView } from './about';
 import { baseName, childPath, nameProblem, parentPath, samePath, type DrawerEntry } from './drawer-model';
 import { createDrawerView, type DrawerView } from './drawer-view';
+import { createEditorView, type EditorView } from './editor';
 import { createIcon, IconSelection } from './icon';
 import { mountMenuBar, type Menu } from './menu';
 import { createRequester, type RequesterOptions } from './requester';
 import { createShellView } from './shell-view';
-import { createTextView } from './viewer';
 import { WindowManager, type ManagedWindow } from './window-manager';
 
 /** Also what stops a Startup-Sequence that says "newshell" from opening windows forever. */
@@ -43,6 +43,7 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
           if (!openShell()) throw new ShellError('Too many Shells');
         },
         exit: () => win?.close(),
+        edit: (path) => openEditor(path),
       },
     });
     const view = createShellView(shell, { onCommand: update });
@@ -147,15 +148,124 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
       drawers.set(win, view);
     });
 
-  const openFile = (path: string) =>
+  /** A text in an editor window. */
+  interface Editor {
+    view: EditorView;
+    /** Where the text is kept, or null for one that was never saved. */
+    path: string | null;
+    /** The text as it was last read from or written to the disk. */
+    saved: string;
+  }
+  const editors = new Map<ManagedWindow, Editor>();
+  const isChanged = (editor: Editor) => editor.view.text !== editor.saved;
+  const editorName = (editor: Editor) => (editor.path ? baseName(editor.path) : 'Unnamed');
+  const editorTitle = (editor: Editor) => editorName(editor) + (isChanged(editor) ? ' *' : '');
+
+  /**
+   * Opens the editor: on a file, on a path where a file is to be (it appears with the first
+   * save), or with null on a new text without a name. A file that is open comes to the front.
+   */
+  const openEditor = (path: string | null) =>
     attempt(() => {
-      const view = createTextView(fs.readFile(path));
-      windows.open({ title: baseName(path), content: view.element, width: 560, height: 360, onFocus: view.focus });
+      let text = '';
+      if (path !== null) {
+        path = resolvePath(path);
+        if (fs.exists(path)) {
+          path = fs.realPath(path);
+          text = fs.readFile(path);
+        }
+        for (const [win, editor] of editors) {
+          if (editor.path && samePath(editor.path, path)) {
+            win.activate();
+            return;
+          }
+        }
+      }
+      const editor: Editor = {
+        path,
+        saved: text,
+        view: createEditorView(text, {
+          onInput: () => win.setTitle(editorTitle(editor)),
+          onSave: () => save(win),
+        }),
+      };
+      const win: ManagedWindow = windows.open({
+        title: editorTitle(editor),
+        content: editor.view.element,
+        width: 560,
+        height: 360,
+        onFocus: editor.view.focus,
+        canClose: () => {
+          if (!isChanged(editor)) return true;
+          ask('Close', {
+            text: `"${editorName(editor)}" has changes that are not saved. Close it anyway?`,
+            ok: 'Discard',
+            cancel: 'Cancel',
+            onOk: () => win.close(),
+          });
+          return false;
+        },
+        onClose: () => editors.delete(win),
+      });
+      editors.set(win, editor);
     });
+
+  /** Writes the editor's text to `path` and makes that the editor's file. */
+  const write = (win: ManagedWindow, editor: Editor, path: string) => {
+    const text = editor.view.text;
+    fs.writeFile(path, text);
+    editor.path = fs.realPath(path);
+    editor.saved = text;
+    win.setTitle(editorTitle(editor));
+  };
+
+  const saveAs = (win: ManagedWindow) => {
+    const editor = editors.get(win);
+    if (!editor) return;
+    ask('Save as', {
+      text: 'Path of the file, for example Work:Projects/Notes.txt',
+      value: editor.path ?? 'Work:Unnamed.txt',
+      ok: 'Save',
+      cancel: 'Cancel',
+      onOk: (value) => {
+        if (value.trim() === '') return 'Enter a path';
+        const path = resolvePath(value.trim());
+        const own = editor.path !== null && samePath(editor.path, path);
+        if (!own && fs.exists(path)) return `${fs.realPath(path)} already exists`;
+        write(win, editor, path);
+      },
+    });
+  };
+
+  const save = (win: ManagedWindow) => {
+    const editor = editors.get(win);
+    if (!editor) return;
+    const { path } = editor;
+    if (path === null) saveAs(win);
+    else {
+      attempt(() => write(win, editor, path));
+      update();
+    }
+  };
+
+  /** The window of the active editor, if the active window is one. */
+  const activeEditor = () => {
+    const win = windows.activeWindow;
+    return win && editors.has(win) ? win : null;
+  };
+  const withEditor = (action: (win: ManagedWindow) => void) => () => {
+    const win = activeEditor();
+    if (win) action(win);
+  };
+
+  // Leaving the page would lose what was typed and not saved.
+  window.addEventListener('beforeunload', (event) => {
+    if ([...editors.values()].some(isChanged)) event.preventDefault();
+  });
 
   function openEntry(entry: DrawerEntry): void {
     if (entry.kind === 'drawer') openDrawer(entry.path);
-    else openFile(entry.path);
+    else openEditor(entry.path);
   }
 
   /** The drawer in the active window, if that is a drawer window. */
@@ -230,6 +340,14 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
         { label: 'Close', shortcut: 'K', enabled: hasActive, run: () => windows.closeActive() },
         'separator',
         { label: 'Clean up', enabled: () => windows.count > 0, run: () => windows.cleanUp() },
+      ],
+    },
+    {
+      title: 'Editor',
+      items: [
+        { label: 'New', run: () => openEditor(null) },
+        { label: 'Save', shortcut: 'W', enabled: () => activeEditor() !== null, run: withEditor(save) },
+        { label: 'Save as...', enabled: () => activeEditor() !== null, run: withEditor(saveAs) },
       ],
     },
     {
