@@ -18,7 +18,8 @@ import {
 } from './drawer-model';
 import { createDrawerView, type DrawerView } from './drawer-view';
 import { createEditorView, type EditorView } from './editor';
-import { createIcon, IconSelection } from './icon';
+import { createIcon, IconSelection, type IconTarget } from './icon';
+import { enableLasso, type LassoItem } from './lasso';
 import { mountMenuBar, type Menu } from './menu';
 import { createRequester, type RequesterOptions } from './requester';
 import { createShellView } from './shell-view';
@@ -541,17 +542,24 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
 
   // The desktop's own icons: one for each disk, the Shell and the Trashcan.
   const icons = root.querySelector<HTMLElement>('.desktop__icons')!;
-  const trashIcon = createIcon({ kind: 'trash', label: 'Trashcan', open: openTrash }, selection);
+  const desktopItems: LassoItem[] = [
+    ...fs.volumes().map((volume): IconTarget => {
+      const path = `${volume.name}:`;
+      return { kind: 'disk', label: volume.name, path, open: () => openDrawer(path) };
+    }),
+    { kind: 'shell', label: 'Shell', open: openShell } as IconTarget,
+    { kind: 'trash', label: 'Trashcan', open: openTrash } as IconTarget,
+  ].map((target) => ({ target, icon: createIcon(target, selection) }));
+  const trashIcon = desktopItems[desktopItems.length - 1]!.icon;
   trashIcon.dataset.dropPath = TRASH_TARGET;
-  for (const volume of fs.volumes()) {
-    const path = `${volume.name}:`;
-    icons.append(createIcon({ kind: 'disk', label: volume.name, path, open: () => openDrawer(path) }, selection));
-  }
-  icons.append(createIcon({ kind: 'shell', label: 'Shell', open: openShell }, selection), trashIcon);
-  // A press on the bare desktop selects nothing.
-  area.addEventListener('pointerdown', (event) => {
-    if (event.button === 0 && (event.target === area || event.target === icons)) selection.clear();
-  });
+  icons.append(...desktopItems.map((item) => item.icon));
+  // A press on the bare desktop selects nothing; dragging from there draws a selection box.
+  enableLasso(
+    area,
+    selection,
+    () => desktopItems,
+    (event) => event.target === area || event.target === icons,
+  );
 
   update();
   openShell();

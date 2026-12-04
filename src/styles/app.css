@@ -255,8 +255,8 @@ body {
   display: none;
 }
 
-/* Selecting several icons: the box drawn in a drawer, and the number on a dragged group. */
-.drawer__lasso {
+/* Selecting several icons: the box drawn in a drawer or on the desktop, and the number on a dragged group. */
+.lasso {
   position: fixed;
   box-sizing: border-box;
   border: 2px dotted var(--text);
@@ -282,4 +282,14 @@ body {
   font-weight: 700;
   line-height: 14px;
   text-align: center;
+}
+
+/* While a selection box is drawn, the drag must not select text too. */
+.lassoing,
+.lassoing * {
+  user-select: none;
+}
+
+.wb-icon {
+  user-select: none;
 }

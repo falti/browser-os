@@ -1,6 +1,7 @@
 import { samePath, type DrawerEntry } from './drawer-model';
-import { createIcon, extendsSelection, type IconKind, type IconSelection, type IconTarget } from './icon';
+import { createIcon, type IconKind, type IconSelection } from './icon';
 import { makeDraggable } from './icon-drag';
+import { enableLasso, type LassoItem } from './lasso';
 import { isTrashDrawer } from './trash';
 
 export interface DrawerView {
@@ -43,60 +44,17 @@ export function createDrawerView(
   element.append(icons);
 
   /** The icons on show. */
-  let items: { icon: HTMLElement; target: IconTarget }[] = [];
+  let items: LassoItem[] = [];
 
-  // A press on the empty part of the drawer selects nothing; dragging from there draws a
-  // box that selects the icons it touches. With Shift (or Ctrl or Cmd) the selection is kept
-  // and added to.
-  element.addEventListener('pointerdown', (down) => {
-    if (down.button !== 0 || (down.target as Element).closest('.wb-icon')) return;
-    if (down.offsetX >= element.clientWidth || down.offsetY >= element.clientHeight) return; // a scrollbar
-    const extend = extendsSelection(down);
-    if (!extend) selection.clear();
-    if (down.pointerType === 'touch') return; // a finger scrolls
-
-    const kept = new Set(items.filter((item) => selection.has(item.icon)).map((item) => item.icon));
-    const bounds = element.getBoundingClientRect();
-    const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
-    let lasso: HTMLElement | null = null;
-
-    const onMove = (event: PointerEvent) => {
-      const x = clamp(event.clientX, bounds.left, bounds.right);
-      const y = clamp(event.clientY, bounds.top, bounds.bottom);
-      if (!lasso) {
-        if (Math.hypot(x - down.clientX, y - down.clientY) < 4) return;
-        lasso = document.createElement('div');
-        lasso.className = 'drawer__lasso';
-        element.append(lasso);
-      }
-      const box = {
-        left: Math.min(x, down.clientX),
-        top: Math.min(y, down.clientY),
-        right: Math.max(x, down.clientX),
-        bottom: Math.max(y, down.clientY),
-      };
-      lasso.style.left = `${box.left}px`;
-      lasso.style.top = `${box.top}px`;
-      lasso.style.width = `${box.right - box.left}px`;
-      lasso.style.height = `${box.bottom - box.top}px`;
-      for (const { icon, target } of items) {
-        const r = icon.getBoundingClientRect();
-        const touched = r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top;
-        if (touched || kept.has(icon)) selection.add(icon, target);
-        else selection.remove(icon);
-      }
-    };
-    const stop = () => {
-      element.removeEventListener('pointermove', onMove);
-      element.removeEventListener('pointerup', stop);
-      element.removeEventListener('pointercancel', stop);
-      lasso?.remove();
-    };
-    element.setPointerCapture(down.pointerId);
-    element.addEventListener('pointermove', onMove);
-    element.addEventListener('pointerup', stop);
-    element.addEventListener('pointercancel', stop);
-  });
+  enableLasso(
+    element,
+    selection,
+    () => items,
+    (down) =>
+      !(down.target as Element).closest('.wb-icon') &&
+      down.offsetX < element.clientWidth && // not a scrollbar
+      down.offsetY < element.clientHeight,
+  );
 
   /** What is on show, to leave the icons alone when nothing changed. */
   let shown: string | null = null;
