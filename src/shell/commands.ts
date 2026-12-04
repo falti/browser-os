@@ -1,5 +1,6 @@
 import { FsError, isInside, resolvePath, type FileSystem } from '../fs';
-import { parseTune, SoundError, type Note } from '../sound/tune';
+import { decodePcm, pcmFormat, recordingLength } from '../sound/pcm';
+import { parseTune, SoundError, type Note, type Sample } from '../sound/tune';
 import { formatEntry, type SysLog } from '../syslog';
 import { formatDate, formatDateWithDay } from './date';
 import type { Token } from './tokenize';
@@ -16,6 +17,8 @@ export class ShellError extends Error {
 export interface ShellSound {
   /** Starts a tune on the first channel and returns at once. */
   play(notes: Note[]): unknown;
+  /** Starts a recording on the first channel and returns at once. */
+  playSample(sample: Sample): unknown;
   beep(): void;
   /** Ends every tune. */
   stop(): void;
@@ -425,11 +428,26 @@ export const COMMANDS = new Map<string, Command>(
     },
 
     play: {
-      usage: 'play <notes> | <file>',
-      summary: 'Play a tune: C4 E4:400 -:100 440, after square, sine, noise...',
+      usage: 'play <notes> | <file> [raw [<rate>]]',
+      summary: 'Play a tune (C4 E4:400 -:100 sine 440), or a tune, 8SVX or WAV file',
       run(ctx, args) {
+        // "raw" behind a file's name takes its bytes as signed 8-bit values, whatever they are.
+        const raw = args[1] !== undefined && !args[1].quoted && args[1].text.toLowerCase() === 'raw';
         const words = expect(args, 1);
-        if (!ctx.host.sound) throw new ShellError('play: No sound system');
+        const { sound } = ctx.host;
+        if (!sound) throw new ShellError('play: No sound system');
+        const recorded = (name: string, raw?: { rate?: number }) => {
+          const bytes = ctx.fs.readBytes(resolvePath(name, ctx.cwd));
+          const recording = sounding('play', () => decodePcm(bytes, raw));
+          sounding('play', () => sound.playSample(recording));
+          const form = { '8svx': '8SVX', wav: 'WAV', raw: 'raw' }[recording.format];
+          ctx.print(`${name}: ${form}, ${recording.rate} Hz, ${(recordingLength(recording) / 1000).toFixed(1)} seconds`);
+        };
+        if (raw) {
+          if (words.length > 3) throw new ShellError('Too many arguments');
+          if (words[2] !== undefined && !/^\d+$/.test(words[2])) throw new ShellError(`${words[2]}: Not a rate`);
+          return recorded(words[0]!, { rate: words[2] === undefined ? undefined : Number(words[2]) });
+        }
         // One word that names a file is a tune kept on a disk. A note with its length
         // ("A4:500") looks like a path on a disk that is not there; it is a note.
         let text = words.join(' ');
@@ -442,11 +460,14 @@ export const COMMANDS = new Map<string, Command>(
             if (!(e instanceof FsError)) throw e;
           }
           if (file !== null) {
-            if (ctx.fs.stat(file).binary) throw new FsError('not-text', text);
+            // A recording, by its first bytes; any other file that is not text is refused.
+            if (pcmFormat(ctx.fs.readBytes(file))) return recorded(text);
+            if (ctx.fs.stat(file).binary) {
+              throw new ShellError(`play: ${text} is not an 8SVX or WAV file. For bare 8-bit values: play ${text} raw [rate]`);
+            }
             text = ctx.fs.readFile(file);
           }
         }
-        const { sound } = ctx.host;
         sounding('play', () => sound.play(parseTune(text)));
       },
     },

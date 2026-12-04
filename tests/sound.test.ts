@@ -582,7 +582,7 @@ describe('beep, play and sound in the Shell', () => {
     expect(shell.run('play')).toMatchObject({ ok: false, output: 'Required argument missing' });
     expect(shell.run('play C4 X9')).toMatchObject({ ok: false, output: 'play: X9: Not a note' });
     expect(shell.run('play Nothing.tune')).toMatchObject({ ok: false, output: 'play: Nothing.tune: Not a note' });
-    expect(shell.run('play blob')).toMatchObject({ ok: false, output: 'blob: Object is not a text file' });
+    expect(shell.run('play blob')).toMatchObject({ ok: false, output: 'play: blob is not an 8SVX or WAV file. For bare 8-bit values: play blob raw [rate]' });
     expect(shell.run('play sample0 A4')).toMatchObject({ ok: false, output: 'play: There is no sample 0' });
     expect(shell.run('beep now')).toMatchObject({ ok: false, output: 'Too many arguments' });
     expect(shell.run('sound loud')).toMatchObject({ ok: false, output: 'loud: Must be on, off, stop or a volume from 0 to 100' });

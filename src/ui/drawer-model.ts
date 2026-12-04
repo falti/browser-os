@@ -43,6 +43,11 @@ export function isProgram(name: string): boolean {
   return /.\.(js|wasm)$/i.test(name);
 }
 
+/** True for the name of a recording that a double click plays: an 8SVX or a WAV file, by its ending. */
+export function isSound(name: string): boolean {
+  return /.\.(8svx|iff|wav)$/i.test(name);
+}
+
 /** The contents of a drawer: drawers first, then files, each group sorted by name. */
 export function listDrawer(fs: FileSystem, path: string): DrawerEntry[] {
   const entries = fs.readDir(path).map((stat): DrawerEntry => ({

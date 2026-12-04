@@ -1,4 +1,5 @@
 import { fromBase64, resolvePath, type FileSystem } from './fs';
+import { encode8svx } from './sound/pcm';
 import { PROGRAMS } from './seed-programs.generated';
 import countSource from '../userland/programs/Count.ts?raw';
 import greetSource from '../userland/programs/Greet.wat?raw';
@@ -9,6 +10,21 @@ import type { StorageBackend } from './storage/backend';
 
 /** The script every new Shell runs when it opens. */
 export const STARTUP_SEQUENCE = 'System:S/Startup-Sequence';
+
+/**
+ * A recording to try `play` on: a bell, made here rather than kept as bytes. Three tones
+ * that die away at their own pace, 0.7 seconds at 8000 values a second.
+ */
+function chime(): Uint8Array {
+  const rate = 8000;
+  const data = new Int8Array(5600);
+  for (let i = 0; i < data.length; i++) {
+    const t = i / rate;
+    const tone = (hz: number, level: number, fall: number) => level * Math.exp(-t * fall) * Math.sin(2 * Math.PI * hz * t);
+    data[i] = Math.round(120 * (tone(880, 0.5, 5) + tone(1760, 0.3, 8) + tone(2637, 0.2, 12)));
+  }
+  return encode8svx({ data, rate, loop: false });
+}
 
 /**
  * What a new disk holds. A string is a text file's contents, bytes a binary file's; null
@@ -84,6 +100,7 @@ const SEED: Record<string, Record<string, string | Uint8Array | null>> = {
     ].join('\n'),
     'Projects/Tune.js': tuneSource,
     'Projects/Jingle.tune': jingleSource,
+    'Projects/Chime.8svx': chime(),
     'Projects/Hello.ts': helloSource,
     'Projects/Count.ts': countSource,
     'Projects/Greet.wat': greetSource,
@@ -112,6 +129,7 @@ const SEED: Record<string, Record<string, string | Uint8Array | null>> = {
       '  run Projects/Count.wasm ReadMe   count the lines, words and bytes of a file',
       '  run Projects/Tune.js       hear a program play a tune',
       '  play C4 E4 G4 C5:400       play notes; "play Projects/Jingle.tune" plays a file',
+      '  play Projects/Chime.8svx   play a recording (8SVX or WAV, 8 bit); so does a double click',
       '',
     ].join('\n'),
   },

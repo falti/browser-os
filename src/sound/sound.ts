@@ -200,6 +200,16 @@ export class Sound {
     }
   }
 
+  /**
+   * Plays a recording once, as it was recorded (see pcm.ts for those kept in files). It
+   * takes a channel like a tune, and the promise is fulfilled when it is over or was ended.
+   */
+  playSample(sample: Sample, options: Omit<PlayOptions, 'samples'> = {}): Promise<void> {
+    const ms = (sample.data.length / sample.rate) * 1000;
+    const note: Note = { wave: 'sample', freq: 440, ms, volume: 1, sample: 0 };
+    return this.play([note], { ...options, samples: new Map([[0, { ...sample, loop: false }]]) });
+  }
+
   /** How many channels play just now. */
   get playing(): number {
     return this.channels.filter(Boolean).length;

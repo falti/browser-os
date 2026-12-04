@@ -50,4 +50,14 @@ A tune is text: notes by name (`C4`, `F#3`, `Bb5`) or in Hertz, `-` for a rest, 
 
 Programs make sound the same way, as data: `await sound.play('C4 E4 G4', channel)` in JavaScript, `playTune("C4 E4 G4")` from `"sys"` in AssemblyScript. A program can also hand over short samples (up to 64 KB of signed 8-bit values each, eight a program) and play notes with them. `run Projects/Tune.js` shows all of it; Edit in the Icons menu opens its text. A program cannot play a sound file or anything from the network, and its sound ends when it does.
 
+Recordings play too, as long as they are 8-bit PCM: the Amiga's 8SVX files, WAV files (8 bits; stereo is mixed into one channel), and bare signed values from any file when you say so. A double click on a `.8svx`, `.iff` or `.wav` file plays it.
+
+```
+play Projects/Chime.8svx
+play Voice.wav
+play Dump.bin raw 11025
+```
+
+A recording may hold up to 1 MB and last up to 60 seconds. The files are read by Browser OS itself, never by the browser's own decoders, so nothing else (MP3, 16-bit WAV, compressed 8SVX) plays.
+
 The browser allows no sound before the first click or key press; until then tunes play in silence. Not built yet: effects and envelopes, stereo, MOD files, a volume gadget. Safari was not tried.

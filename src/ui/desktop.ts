@@ -7,7 +7,7 @@ import { STARTUP_SEQUENCE } from '../seed';
 import { MemoryBackend, type StorageBackend } from '../storage/backend';
 import { SysLog } from '../syslog';
 import { formatDate, quote, Shell, ShellError } from '../shell';
-import { Sound } from '../sound';
+import { decodePcm, Sound, SoundError } from '../sound';
 import { isWasm } from '../wasm/listing';
 import { createAboutView, type AboutView } from './about';
 import { diskSummary } from './disk-usage';
@@ -16,6 +16,7 @@ import {
   childPath,
   dropAction,
   isProgram,
+  isSound,
   duplicate,
   listDrawer,
   movedPath,
@@ -172,6 +173,17 @@ export function mountDesktop(
     if (like.run !== undefined) view.run(like.run, true);
     return true;
   };
+
+  /** Plays a recording (an 8SVX or WAV file); one that cannot be read is said so in a requester. */
+  const playSoundFile = (path: string) =>
+    attempt(() => {
+      try {
+        void sound.playSample(decodePcm(fs.readBytes(path)), { owner: baseName(path) });
+      } catch (e) {
+        if (!(e instanceof SoundError)) throw e;
+        tell('Play', `${baseName(path)}: ${e.message}`);
+      }
+    });
 
   /**
    * Starts a program the Workbench way: in a Shell window of its own, whose directory is the
@@ -486,6 +498,7 @@ export function mountDesktop(
   function openEntry(entry: DrawerEntry): void {
     if (entry.kind === 'drawer') openDrawer(entry.path);
     else if (isProgram(entry.name)) runProgramFile(entry.path);
+    else if (isSound(entry.name)) playSoundFile(entry.path);
     else openEditor(entry.path);
   }
 
