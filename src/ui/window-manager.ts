@@ -27,6 +27,8 @@ interface Win {
   /** Set while zoomed: the size and place to return to. */
   restore: Rect | null;
   options: WindowOptions;
+  /** What open() gave the caller. */
+  handle?: ManagedWindow;
 }
 
 const MIN_SIZE: Size = { width: 240, height: 120 };
@@ -130,10 +132,11 @@ export class WindowManager {
         this.place(win, resizeRect(origin, origin.width + dx, origin.height + dy, this.areaSize, MIN_SIZE));
     });
 
+    win.handle = { element, close: () => this.close(win), activate: () => this.activate(win) };
     this.area.append(element);
     this.place(win, win.rect);
     this.activate(win);
-    return { element, close: () => this.close(win), activate: () => this.activate(win) };
+    return win.handle;
   }
 
   /** How many windows are open. */
@@ -144,6 +147,11 @@ export class WindowManager {
   /** False when there is no window, or the bare desktop was clicked last. */
   get hasActive(): boolean {
     return this.active !== null;
+  }
+
+  /** The active window, as open() returned it. */
+  get activeWindow(): ManagedWindow | null {
+    return this.active?.handle ?? null;
   }
 
   // What the Window menu does, each to the active window.

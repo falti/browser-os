@@ -173,3 +173,50 @@ body {
 .about__actions .btn {
   min-width: 88px;
 }
+
+/* Drawer window */
+.drawer {
+  flex: 1;
+  min-width: 0;
+  padding: 16px;
+  overflow: auto;
+}
+
+.drawer:focus {
+  outline: none;
+}
+
+/* Text viewer */
+.viewer {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Requester */
+.requester-view {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow: auto;
+}
+
+.requester-view p {
+  margin: 0;
+}
+
+.requester-view .error {
+  align-self: flex-start;
+}
+
+.requester-view .requester__actions {
+  margin-top: auto;
+}
