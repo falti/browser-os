@@ -1,7 +1,8 @@
 import { FsError, resolvePath, type FileSystem } from '../fs';
 import { STARTUP_SEQUENCE } from '../seed';
 import { Shell, ShellError } from '../shell';
-import { createAboutView } from './about';
+import { createAboutView, type AboutView } from './about';
+import { diskSummary } from './disk-usage';
 import {
   baseName,
   childPath,
@@ -71,14 +72,14 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
   };
 
   /** The About window; asking again brings the open one to the front. */
-  let about: ManagedWindow | undefined;
+  let about: { win: ManagedWindow; view: AboutView } | undefined;
   const openAbout = () => {
     if (about) {
-      about.activate();
+      about.win.activate();
       return;
     }
-    const view = createAboutView(fs, () => about?.close());
-    about = windows.open({
+    const view = createAboutView(fs, () => about?.win.close());
+    const win = windows.open({
       title: 'About',
       content: view.element,
       width: 440,
@@ -88,6 +89,7 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
         about = undefined;
       },
     });
+    about = { win, view };
   };
 
   /** Opens a requester in the middle of the desktop. It closes on Cancel, or when onOk has no complaint. */
@@ -479,13 +481,10 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
     onClose: () => windows.focusActive(),
   });
 
-  /** Brings the screen in line with the disks: the free space and every open drawer window. */
+  /** Brings the screen in line with the disks: the figures in the title bar and the About window, and every open drawer window. */
   function update(): void {
-    const free = fs
-      .volumes()
-      .map((v) => `${v.name}: ${(v.free / (1024 * 1024)).toFixed(1)} MB`)
-      .join('   ');
-    menuBar.setTitle(`Browser OS 0.1   Free: ${free}`);
+    menuBar.setTitle(`Browser OS 0.1   ${fs.volumes().map(diskSummary).join('   ')}`);
+    about?.view.refresh();
     // A drawer that was deleted or renamed takes its window with it.
     for (const [win, view] of [...drawers]) {
       if (!view.refresh()) win.close();

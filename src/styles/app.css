@@ -35,6 +35,7 @@ body {
   font: inherit;
   text-align: left;
   cursor: default;
+  white-space: pre; /* keeps the gaps between the disks */
 }
 
 /* The item under the pointer or reached with the arrow keys has the focus. */
