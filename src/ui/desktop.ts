@@ -6,6 +6,7 @@ import {
   baseName,
   childPath,
   dropAction,
+  listDrawer,
   movedPath,
   nameProblem,
   parentPath,
@@ -18,6 +19,7 @@ import { createIcon, IconSelection } from './icon';
 import { mountMenuBar, type Menu } from './menu';
 import { createRequester, type RequesterOptions } from './requester';
 import { createShellView } from './shell-view';
+import { emptyTrash, isInTrash, isTrashDrawer, listTrash, moveToTrash, TRASH_TARGET } from './trash';
 import { WindowManager, type ManagedWindow } from './window-manager';
 
 /** Also what stops a Startup-Sequence that says "newshell" from opening windows forever. */
@@ -145,7 +147,7 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
           return;
         }
       }
-      const view = createDrawerView(fs, real, selection, { onOpen: openEntry, onDrop: dropEntry });
+      const view = createDrawerView(() => listDrawer(fs, real), real, selection, drawerHandlers);
       const win = windows.open({
         title: real,
         content: view.element,
@@ -272,6 +274,8 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
     if ([...editors.values()].some(isChanged)) event.preventDefault();
   });
 
+  const drawerHandlers = { onOpen: openEntry, onDrop: dropEntry };
+
   function openEntry(entry: DrawerEntry): void {
     if (entry.kind === 'drawer') openDrawer(entry.path);
     else openEditor(entry.path);
@@ -286,8 +290,59 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
     }
   };
 
-  /** An icon was dropped on a drawer or disk: move it there, or copy it if that is another disk. */
+  /** Puts a file or drawer into the trash drawer of its disk. */
+  const toTrash = (path: string) => {
+    attempt(() => {
+      const to = moveToTrash(fs, path);
+      if (to === null) return;
+      relocate(path, to);
+      selection.clear();
+    });
+    update();
+  };
+
+  /** The Trashcan window shows the trash drawers of all disks as one; asking again brings it to the front. */
+  let trash: { win: ManagedWindow; view: DrawerView } | undefined;
+  const openTrash = () => {
+    if (trash) {
+      trash.win.activate();
+      return;
+    }
+    const view = createDrawerView(() => listTrash(fs), TRASH_TARGET, selection, drawerHandlers);
+    const win = windows.open({
+      title: 'Trashcan',
+      content: view.element,
+      width: 440,
+      height: 280,
+      onFocus: view.focus,
+      onClose: () => {
+        trash = undefined;
+      },
+    });
+    trash = { win, view };
+  };
+
+  const emptyTrashcan = () => {
+    const count = listTrash(fs).length;
+    ask('Empty Trashcan', {
+      text: `Delete the ${count === 1 ? 'one thing' : `${count} things`} in the Trashcan for good? This cannot be undone.`,
+      ok: 'Empty',
+      cancel: 'Cancel',
+      onOk: () => {
+        emptyTrash(fs);
+      },
+    });
+  };
+
+  /**
+   * An icon was dropped on a drawer or disk: move it there, or copy it if that is another
+   * disk. Dropped on the Trashcan, it goes to the trash of its own disk.
+   */
   function dropEntry(entry: DrawerEntry, drawer: string): void {
+    if (drawer === TRASH_TARGET) {
+      toTrash(entry.path);
+      return;
+    }
     attempt(() => {
       const action = dropAction(entry.path, drawer);
       if (action.kind === 'none') return;
@@ -317,6 +372,12 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
   const selectedEntry = () => {
     const target = selection.target;
     return target?.path !== undefined && target.kind !== 'disk' ? { ...target, path: target.path } : null;
+  };
+
+  /** The selected icon, if it can go to the Trashcan. */
+  const selectedForTrash = () => {
+    const entry = selectedEntry();
+    return entry && !isTrashDrawer(entry.path) && !isInTrash(entry.path) ? entry : null;
   };
 
   const newDrawer = () => {
@@ -371,6 +432,7 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
       title: 'Workbench',
       items: [
         { label: 'New Shell', shortcut: 'S', enabled: () => processes.size < MAX_SHELLS, run: openShell },
+        { label: 'Empty Trashcan...', enabled: () => listTrash(fs).length > 0, run: emptyTrashcan },
         { label: 'About...', run: openAbout },
       ],
     },
@@ -400,7 +462,16 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
       items: [
         { label: 'Open', shortcut: 'O', enabled: () => selection.target !== null, run: () => selection.target?.open() },
         { label: 'Rename...', shortcut: 'R', enabled: () => selectedEntry() !== null, run: renameSelected },
-        { label: 'Delete...', shortcut: 'D', enabled: () => selectedEntry() !== null, run: deleteSelected },
+        {
+          label: 'To Trashcan',
+          shortcut: 'D',
+          enabled: () => selectedForTrash() !== null,
+          run: () => {
+            const entry = selectedForTrash();
+            if (entry) toTrash(entry.path);
+          },
+        },
+        { label: 'Delete...', enabled: () => selectedEntry() !== null, run: deleteSelected },
       ],
     },
   ];
@@ -419,17 +490,21 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
     for (const [win, view] of [...drawers]) {
       if (!view.refresh()) win.close();
     }
+    trash?.view.refresh();
+    trashIcon.classList.toggle('wb-icon--full', listTrash(fs).length > 0);
   }
   // Another tab changed the disks.
   window.addEventListener('storage', update);
 
-  // The desktop's own icons: one for each disk, and the Shell.
+  // The desktop's own icons: one for each disk, the Shell and the Trashcan.
   const icons = root.querySelector<HTMLElement>('.desktop__icons')!;
+  const trashIcon = createIcon({ kind: 'trash', label: 'Trashcan', open: openTrash }, selection);
+  trashIcon.dataset.dropPath = TRASH_TARGET;
   for (const volume of fs.volumes()) {
     const path = `${volume.name}:`;
     icons.append(createIcon({ kind: 'disk', label: volume.name, path, open: () => openDrawer(path) }, selection));
   }
-  icons.append(createIcon({ kind: 'shell', label: 'Shell', open: openShell }, selection));
+  icons.append(createIcon({ kind: 'shell', label: 'Shell', open: openShell }, selection), trashIcon);
   // A press on the bare desktop selects nothing.
   area.addEventListener('pointerdown', (event) => {
     if (event.button === 0 && (event.target === area || event.target === icons)) selection.clear();

@@ -1,14 +1,14 @@
-import type { FileSystem } from '../fs';
-import { listDrawer, samePath, type DrawerEntry } from './drawer-model';
-import { createIcon, type IconSelection } from './icon';
+import { samePath, type DrawerEntry } from './drawer-model';
+import { createIcon, type IconKind, type IconSelection } from './icon';
 import { makeDraggable } from './icon-drag';
+import { isTrashDrawer } from './trash';
 
 export interface DrawerView {
   readonly element: HTMLElement;
-  /** The drawer shown, as an absolute path. */
+  /** The drawer shown, as an absolute path; for the Trashcan window, its drop target name. */
   readonly path: string;
   focus(): void;
-  /** Reads the drawer again. Returns false when the drawer is gone. */
+  /** Lists the drawer again. Returns false when the drawer is gone. */
   refresh(): boolean;
 }
 
@@ -19,11 +19,12 @@ export interface DrawerHandlers {
 }
 
 /**
- * The inside of a drawer window: one icon for each drawer and file in `path`. The icons can
- * be dragged, and the view takes icons dropped on it.
+ * The inside of a drawer window: one icon for each drawer and file that `list` returns. The
+ * icons can be dragged, and the view takes icons dropped on it, which `handlers.onDrop` of
+ * the icon's own view then gets with `path` as the target. `list` throws when the drawer is gone.
  */
 export function createDrawerView(
-  fs: FileSystem,
+  list: () => DrawerEntry[],
   path: string,
   selection: IconSelection,
   handlers: DrawerHandlers,
@@ -52,7 +53,7 @@ export function createDrawerView(
   const refresh = (): boolean => {
     let entries: DrawerEntry[];
     try {
-      entries = listDrawer(fs, path);
+      entries = list();
     } catch {
       return false;
     }
@@ -66,7 +67,8 @@ export function createDrawerView(
 
     icons.replaceChildren();
     for (const entry of entries) {
-      const target = { kind: entry.kind, label: entry.name, path: entry.path, open: () => handlers.onOpen(entry) };
+      const kind: IconKind = isTrashDrawer(entry.path) ? 'trash' : entry.kind;
+      const target = { kind, label: entry.name, path: entry.path, open: () => handlers.onOpen(entry) };
       const icon = createIcon(target, selection);
       makeDraggable(icon, (drawer) => handlers.onDrop(entry, drawer));
       icons.append(icon);

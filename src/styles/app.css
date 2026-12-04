@@ -248,3 +248,8 @@ body {
   background: var(--primary);
   color: var(--on-primary);
 }
+
+/* The Trashcan shows paper sticking out only while there is something in it. */
+.wb-icon:not(.wb-icon--full) .wb-icon__litter {
+  display: none;
+}

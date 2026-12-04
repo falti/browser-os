@@ -1,4 +1,4 @@
-export type IconKind = 'disk' | 'drawer' | 'file' | 'shell';
+export type IconKind = 'disk' | 'drawer' | 'file' | 'shell' | 'trash';
 
 /** What an icon stands for. */
 export interface IconTarget {
@@ -20,6 +20,14 @@ const GLYPHS: Record<IconKind, string> = {
   drawer: box(2, 4, 20, 13, 'surface', true) + box(4, 6, 16, 9, 'surface-2', true) + box(9, 9, 6, 3, 'text'),
   // A sheet of paper with lines of text.
   file: box(5, 1, 14, 18, 'surface', true) + box(8, 5, 8, 1, 'text') + box(8, 8, 8, 1, 'text') + box(8, 11, 5, 1, 'text'),
+  // A dustbin with a lid; the paper sticking out shows only on an icon with "wb-icon--full".
+  trash:
+    `<g class="wb-icon__litter">${box(8, 0, 4, 3, 'surface', true)}${box(13, 1, 3, 2, 'accent', true)}</g>` +
+    box(4, 3, 16, 3, 'surface', true) +
+    box(6, 6, 12, 13, 'surface-2', true) +
+    box(9, 9, 1, 8, 'text') +
+    box(12, 9, 1, 8, 'text') +
+    box(15, 9, 1, 8, 'text'),
   // A terminal: black screen, a prompt and an orange cursor.
   shell: box(2, 2, 20, 16, 'text', true) + box(4, 5, 2, 2, 'surface') + box(6, 7, 2, 2, 'surface') + box(4, 9, 2, 2, 'surface') + box(10, 13, 6, 2, 'accent'),
 };
