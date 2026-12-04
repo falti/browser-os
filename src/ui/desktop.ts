@@ -7,6 +7,7 @@ import {
   baseName,
   childPath,
   dropAction,
+  duplicate,
   listDrawer,
   movedPath,
   nameProblem,
@@ -341,9 +342,10 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
   /**
    * An icon was dropped on a drawer or disk: move it there, or copy it if that is another
    * disk. Dropped on the Trashcan, it goes to the trash of its own disk. An icon that is part
-   * of the selection takes the other selected files and drawers along.
+   * of the selection takes the other selected files and drawers along. With `copy`, the drop
+   * copies in every case, and dropped where it came from, the icon is duplicated.
    */
-  function dropEntry(entry: DrawerEntry, drawer: string): void {
+  function dropEntry(entry: DrawerEntry, drawer: string, copy: boolean): void {
     const selected = selectedEntries().map((e) => e.path);
     const paths = selected.some((path) => samePath(path, entry.path)) ? topLevel(selected) : [entry.path];
     if (drawer === TRASH_TARGET) {
@@ -354,11 +356,15 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
     attempt(() => {
       for (const path of paths) {
         if (samePath(path, drawer)) continue; // the drawer the group was dropped on is one of the group
-        const action = dropAction(path, drawer);
+        const action = dropAction(path, drawer, copy);
         if (action.kind === 'none') continue;
         if (action.kind === 'refuse') {
           tell('Workbench', action.why);
           return;
+        }
+        if (action.kind === 'duplicate') {
+          duplicate(fs, path);
+          continue;
         }
         if (fs.exists(action.to)) throw new FsError('exists', action.to);
         if (action.kind === 'move') {
@@ -390,6 +396,9 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
 
   /** The selected icon, if it is the only one and can be renamed. */
   const selectedEntry = () => (selection.size === 1 ? (selectedEntries()[0] ?? null) : null);
+
+  /** The selected icons that Copy duplicates; a disk's Trashcan drawer is not for copying. */
+  const selectedForCopy = () => selectedEntries().filter((e) => !isTrashDrawer(e.path));
 
   /** The selected icons that can go to the Trashcan. */
   const selectedForTrash = () => selectedEntries().filter((e) => !isTrashDrawer(e.path) && !isInTrash(e.path));
@@ -426,6 +435,15 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
         relocate(entry.path, to);
       },
     });
+  };
+
+  /** Makes a copy of each selected file and drawer beside the original. */
+  const copySelected = () => {
+    attempt(() => {
+      for (const path of topLevel(selectedForCopy().map((e) => e.path))) duplicate(fs, path);
+      selection.clear();
+    });
+    update();
   };
 
   const deleteSelected = () => {
@@ -491,6 +509,7 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
             for (const target of selection.targets) target.open();
           },
         },
+        { label: 'Copy', shortcut: 'C', enabled: () => selectedForCopy().length > 0, run: copySelected },
         { label: 'Rename...', shortcut: 'R', enabled: () => selectedEntry() !== null, run: renameSelected },
         {
           label: 'To Trashcan',

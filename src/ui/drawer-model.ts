@@ -1,4 +1,4 @@
-import { formatPath, isInside, parsePath, type FileSystem } from '../fs';
+import { FsError, formatPath, isInside, parsePath, type FileSystem } from '../fs';
 
 /** What a drawer window shows for one thing in the drawer. */
 export interface DrawerEntry {
@@ -52,20 +52,52 @@ export function listDrawer(fs: FileSystem, path: string): DrawerEntry[] {
 export type DropAction =
   | { kind: 'none' }
   | { kind: 'refuse'; why: string }
+  /** Make a copy beside the original, under a new name (see duplicate()). */
+  | { kind: 'duplicate' }
   /** `to` is the path the file or drawer gets. */
   | { kind: 'move' | 'copy'; to: string };
 
 /**
  * Decides what dropping `source` on the drawer `drawer` means, as on the Amiga: within a
  * disk the thing moves, onto another disk it is copied. Dropping it where it is does nothing.
+ * With `copy` (the user held the copy key) it is copied in every case, and dropped where it
+ * is, it is duplicated.
  */
-export function dropAction(source: string, drawer: string): DropAction {
+export function dropAction(source: string, drawer: string, copy = false): DropAction {
   const home = parentPath(source);
   if (home === null) return { kind: 'refuse', why: 'A disk cannot be put into a drawer' };
   if (isInside(drawer, source)) return { kind: 'refuse', why: 'A drawer cannot be put into itself' };
-  if (samePath(home, drawer)) return { kind: 'none' };
+  if (samePath(home, drawer)) return copy ? { kind: 'duplicate' } : { kind: 'none' };
   const sameDisk = parsePath(source).volume.toLowerCase() === parsePath(drawer).volume.toLowerCase();
-  return { kind: sameDisk ? 'move' : 'copy', to: childPath(drawer, baseName(source)) };
+  return { kind: sameDisk && !copy ? 'move' : 'copy', to: childPath(drawer, baseName(source)) };
+}
+
+/**
+ * `name` if no entry of `taken` has it (in any case), else the name with the lowest free
+ * number: "Notes.txt" becomes "Notes 2.txt", then "Notes 3.txt".
+ */
+export function freeName(taken: string[], name: string): string {
+  const used = new Set(taken.map((n) => n.toLowerCase()));
+  if (!used.has(name.toLowerCase())) return name;
+  const dot = name.lastIndexOf('.');
+  const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  for (let n = 2; ; n++) {
+    const candidate = `${stem} ${n}${extension}`;
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+/**
+ * Copies a file or drawer, with what is in it, beside the original and returns the copy's
+ * path. The copy is called "Copy of <name>", with a number if that is taken too.
+ */
+export function duplicate(fs: FileSystem, path: string): string {
+  const home = parentPath(path);
+  if (home === null) throw new FsError('in-use', baseName(path));
+  const taken = fs.readDir(home).map((entry) => entry.name);
+  const to = childPath(home, freeName(taken, `Copy of ${baseName(path)}`));
+  fs.copy(path, to, { recursive: true });
+  return to;
 }
 
 /** Where `path` is after `from` was moved or renamed to `to`; unchanged if it was not inside. */

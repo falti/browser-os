@@ -5,6 +5,7 @@ import {
   baseName,
   childPath,
   dropAction,
+  duplicate,
   listDrawer,
   movedPath,
   nameProblem,
@@ -110,5 +111,27 @@ describe('topLevel', () => {
 
   it('keeps paths that only look alike', () => {
     expect(topLevel(['Work:a', 'Work:ab', 'RAM:a/f'])).toEqual(['Work:a', 'Work:ab', 'RAM:a/f']);
+  });
+});
+
+describe('copying', () => {
+  it('a drop with the copy key copies within a disk too, and duplicates where the icon already is', () => {
+    expect(dropAction('Work:Notes.txt', 'Work:Projects', true)).toEqual({ kind: 'copy', to: 'Work:Projects/Notes.txt' });
+    expect(dropAction('Work:Notes.txt', 'RAM:', true)).toEqual({ kind: 'copy', to: 'RAM:Notes.txt' });
+    expect(dropAction('Work:Projects/Notes.txt', 'Work:Projects', true)).toEqual({ kind: 'duplicate' });
+    expect(dropAction('Work:Projects', 'Work:Projects/Deep', true).kind).toBe('refuse');
+  });
+
+  it('duplicate copies beside the original and numbers further copies', () => {
+    const fs = new FileSystem([new Volume('Work', new MemoryBackend(), { capacity: 64 * 1024 })]);
+    fs.makeDir('Work:Box');
+    fs.writeFile('Work:Box/Notes.txt', 'n');
+    expect(duplicate(fs, 'Work:Box/Notes.txt')).toBe('Work:Box/Copy of Notes.txt');
+    expect(duplicate(fs, 'Work:Box/Notes.txt')).toBe('Work:Box/Copy of Notes 2.txt');
+    expect(fs.readFile('Work:Box/Copy of Notes 2.txt')).toBe('n');
+
+    expect(duplicate(fs, 'Work:Box')).toBe('Work:Copy of Box');
+    expect(fs.readDir('Work:Copy of Box').map((e) => e.name)).toEqual(['Copy of Notes 2.txt', 'Copy of Notes.txt', 'Notes.txt']);
+    expect(() => duplicate(fs, 'Work:')).toThrow();
   });
 });

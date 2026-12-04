@@ -268,3 +268,18 @@ body {
   top: 0;
   right: 8px;
 }
+
+/* A dragged icon that will be copied rather than moved carries a plus sign. */
+.wb-icon--copying::before {
+  content: '+';
+  position: absolute;
+  top: 0;
+  left: 8px;
+  width: 16px;
+  border: 2px solid var(--text);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}

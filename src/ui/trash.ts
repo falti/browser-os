@@ -1,5 +1,5 @@
 import { FsError, parsePath, type FileSystem } from '../fs';
-import { baseName, childPath, listDrawer, type DrawerEntry } from './drawer-model';
+import { baseName, childPath, freeName, listDrawer, type DrawerEntry } from './drawer-model';
 
 /** As on the Amiga, every disk keeps its own trash in a drawer of this name at its root. */
 export const TRASH_NAME = 'Trashcan';
@@ -27,21 +27,6 @@ export function isTrashDrawer(path: string): boolean {
 export function isInTrash(path: string): boolean {
   const { parts } = parsePath(path);
   return parts.length > 1 && isTrashName(parts[0]);
-}
-
-/**
- * `name` if no entry of `taken` has it (in any case), else the name with the lowest free
- * number: "Notes.txt" becomes "Notes 2.txt", then "Notes 3.txt".
- */
-export function freeName(taken: string[], name: string): string {
-  const used = new Set(taken.map((n) => n.toLowerCase()));
-  if (!used.has(name.toLowerCase())) return name;
-  const dot = name.lastIndexOf('.');
-  const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
-  for (let n = 2; ; n++) {
-    const candidate = `${stem} ${n}${extension}`;
-    if (!used.has(candidate.toLowerCase())) return candidate;
-  }
 }
 
 const hasTrash = (fs: FileSystem, drawer: string) => fs.exists(drawer) && fs.stat(drawer).type === 'dir';

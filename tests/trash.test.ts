@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { FileSystem, Volume } from '../src/fs';
 import { MemoryBackend } from '../src/storage/backend';
+import { freeName } from '../src/ui/drawer-model';
 import {
   emptyTrash,
-  freeName,
   isInTrash,
   isTrashDrawer,
   listTrash,

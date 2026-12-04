@@ -18,9 +18,9 @@ export interface DrawerHandlers {
   onOpen(entry: DrawerEntry): void;
   /**
    * An icon of this drawer was dragged onto the drawer or disk `target`. If the icon is part
-   * of the selection, all selected icons are meant.
+   * of the selection, all selected icons are meant. `copy` is true when the copy key was held.
    */
-  onDrop(entry: DrawerEntry, target: string): void;
+  onDrop(entry: DrawerEntry, target: string, copy: boolean): void;
 }
 
 /**
@@ -132,7 +132,7 @@ export function createDrawerView(
       const icon = createIcon(target, selection);
       makeDraggable(
         icon,
-        (drawer) => handlers.onDrop(entry, drawer),
+        (drawer, copy) => handlers.onDrop(entry, drawer, copy),
         () => {
           // Dragging an icon that is not selected drags it alone.
           if (!selection.has(icon)) selection.set(icon, target);
