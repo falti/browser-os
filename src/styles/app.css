@@ -139,6 +139,16 @@ body {
   margin: 0;
 }
 
+.about__link {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.about__link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .about__title {
   display: flex;
   align-items: center;

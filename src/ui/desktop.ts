@@ -224,7 +224,7 @@ export function mountDesktop(
       title: 'About',
       content: view.element,
       width: 440,
-      height: 384,
+      height: 440,
       ...placeOf({ kind: 'about' }),
       onFocus: view.focus,
       onClose: () => {
