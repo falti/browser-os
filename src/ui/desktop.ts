@@ -1,5 +1,7 @@
 import { FsError, resolvePath, type FileSystem } from '../fs';
 import { STARTUP_SEQUENCE } from '../seed';
+import { MemoryBackend, type StorageBackend } from '../storage/backend';
+import { SysLog } from '../syslog';
 import { formatDate, Shell, ShellError } from '../shell';
 import { createAboutView, type AboutView } from './about';
 import { diskSummary } from './disk-usage';
@@ -20,39 +22,65 @@ import { createDrawerView, type DrawerView } from './drawer-view';
 import { createEditorView, type EditorView } from './editor';
 import { createIcon, IconSelection, type IconTarget } from './icon';
 import { enableLasso, type LassoItem } from './lasso';
+import { createLogView } from './log-view';
 import { mountMenuBar, type Menu } from './menu';
 import { createRequester, type RequesterOptions } from './requester';
 import { createShellView } from './shell-view';
 import { emptyTrash, isInTrash, isTrashDrawer, listTrash, moveToTrash, TRASH_TARGET } from './trash';
 import { WindowManager, type ManagedWindow } from './window-manager';
+import { windowKey, WindowMemory, type SavedWindow } from './window-memory';
 
 /** Also what stops a Startup-Sequence that says "newshell" from opening windows forever. */
 const MAX_SHELLS = 8;
 
-/** Builds the screen: the title bar with its menus, the desktop with its icons, and a first Shell. */
-export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
+/**
+ * Builds the screen: the title bar with its menus, the desktop with its icons, and the windows
+ * that were open the last time, or a first Shell. `store` is where the places of windows are
+ * remembered; by default they are forgotten with the page. `log` is the system log the window
+ * system and the Shells report to and the System Log window shows.
+ */
+export function mountDesktop(
+  root: HTMLElement,
+  fs: FileSystem,
+  store: StorageBackend = new MemoryBackend(),
+  log: SysLog = new SysLog(),
+): void {
   root.className = 'wb-screen desktop';
   root.innerHTML = `
     <div class="screenbar"></div>
     <main class="desktop__area"><div class="wb-icons desktop__icons"></div></main>`;
   const area = root.querySelector<HTMLElement>('.desktop__area')!;
-  const windows = new WindowManager(area);
+  const memory = new WindowMemory(store);
+  /** True while the last session's windows are being opened again; nothing is saved meanwhile. */
+  let restoring = true;
+  /** The remembered window that is being opened again just now. */
+  let reopening: SavedWindow | null = null;
+  const windows = new WindowManager(area, () => remember(), log);
+  /** Where a window of this description goes: the place it had the last time, if any. */
+  const placeOf = (win: SavedWindow) => ({ ...memory.rect(windowKey(win)), zoomed: reopening?.zoomed ?? false });
   const selection = new IconSelection();
 
   /** Process numbers in use; a closed Shell's number is handed out again, as on the Amiga. */
   const processes = new Set<number>();
 
-  /** Opens a Shell window, or returns false when there are too many already. */
-  const openShell = (): boolean => {
+  const shells = new Map<ManagedWindow, { shell: Shell; process: number }>();
+
+  /**
+   * Opens a Shell window, or returns false when there are too many already. `like` asks for
+   * a process number (given if it is free) and a start directory (used if it still exists).
+   */
+  const openShell = (like: { process?: number; cwd?: string } = {}): boolean => {
     if (processes.size >= MAX_SHELLS) return false;
-    let process = 1;
+    let process = like.process !== undefined && !processes.has(like.process) ? like.process : 1;
     while (processes.has(process)) process++;
     processes.add(process);
+    const isDrawer = (path: string) => fs.exists(path) && fs.stat(path).type === 'dir';
 
     let win: ManagedWindow | undefined;
     const shell = new Shell(fs, {
-      cwd: 'Work:',
+      cwd: like.cwd !== undefined && isDrawer(like.cwd) ? like.cwd : 'Work:',
       process,
+      log,
       host: {
         newShell: () => {
           if (!openShell()) throw new ShellError('Too many Shells');
@@ -67,9 +95,14 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
       content: view.element,
       width: 720,
       height: 440,
+      ...placeOf({ kind: 'shell', process }),
       onFocus: view.focus,
-      onClose: () => processes.delete(process),
+      onClose: () => {
+        processes.delete(process);
+        if (win) shells.delete(win);
+      },
     });
+    shells.set(win, { shell, process });
     if (fs.exists(STARTUP_SEQUENCE)) view.run(`execute "${STARTUP_SEQUENCE}"`);
     return true;
   };
@@ -87,12 +120,35 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
       content: view.element,
       width: 440,
       height: 384,
+      ...placeOf({ kind: 'about' }),
       onFocus: view.focus,
       onClose: () => {
         about = undefined;
       },
     });
     about = { win, view };
+  };
+
+  /** The System Log window shows what the system reports, as it happens; there is only one. */
+  let syslog: ManagedWindow | undefined;
+  const openSysLog = () => {
+    if (syslog) {
+      syslog.activate();
+      return;
+    }
+    const view = createLogView(log);
+    syslog = windows.open({
+      title: 'System Log',
+      content: view.element,
+      width: 760,
+      height: 320,
+      ...placeOf({ kind: 'syslog' }),
+      onFocus: view.focus,
+      onClose: () => {
+        view.dispose();
+        syslog = undefined;
+      },
+    });
   };
 
   /** Opens a requester in the middle of the desktop. It closes on Cancel, or when onOk has no complaint. */
@@ -158,6 +214,7 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
         content: view.element,
         width: 440,
         height: 280,
+        ...placeOf({ kind: 'drawer', path: real }),
         onFocus: view.focus,
         onClose: () => drawers.delete(win),
       });
@@ -210,6 +267,7 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
         content: editor.view.element,
         width: 560,
         height: 360,
+        ...(path !== null ? placeOf({ kind: 'editor', path }) : {}),
         onFocus: editor.view.focus,
         canClose: () => {
           if (!isChanged(editor)) return true;
@@ -320,6 +378,7 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
       content: view.element,
       width: 440,
       height: 280,
+      ...placeOf({ kind: 'trash' }),
       onFocus: view.focus,
       onClose: () => {
         trash = undefined;
@@ -474,6 +533,7 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
       items: [
         { label: 'New Shell', shortcut: 'S', enabled: () => processes.size < MAX_SHELLS, run: openShell },
         { label: 'Empty Trashcan...', enabled: () => listTrash(fs).length > 0, run: emptyTrashcan },
+        { label: 'System Log', run: openSysLog },
         { label: 'About...', run: openAbout },
       ],
     },
@@ -549,7 +609,45 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
     }
     trash?.view.refresh();
     trashIcon.classList.toggle('wb-icon--full', listTrash(fs).length > 0);
+    remember(); // a Shell may have changed directory, an editor its file
   }
+
+  /** What to remember a window as, or null for one that is not opened again (requesters, unnamed texts). */
+  const describe = (win: ManagedWindow): SavedWindow | null => {
+    const shell = shells.get(win);
+    if (shell) return { kind: 'shell', process: shell.process, path: shell.shell.cwd };
+    const drawer = drawers.get(win);
+    if (drawer) return { kind: 'drawer', path: drawer.path };
+    const editor = editors.get(win);
+    if (editor) return editor.path !== null ? { kind: 'editor', path: editor.path } : null;
+    if (trash?.win === win) return { kind: 'trash' };
+    if (about?.win === win) return { kind: 'about' };
+    if (syslog === win) return { kind: 'syslog' };
+    return null;
+  };
+
+  /** Stores which windows are open and where, to find them there again after a reload. */
+  function remember(): void {
+    if (restoring) return;
+    memory.save(
+      windows.layout().flatMap(({ window, rect, zoomed }) => {
+        const saved = describe(window);
+        return saved ? [{ window: zoomed ? { ...saved, zoomed } : saved, rect }] : [];
+      }),
+    );
+  }
+
+  /** Opens a window of the last session again, if what it showed is still there. */
+  const reopen = (saved: SavedWindow) => {
+    const { kind, path } = saved;
+    if (kind === 'shell') openShell({ process: saved.process, cwd: path });
+    else if (kind === 'trash') openTrash();
+    else if (kind === 'about') openAbout();
+    else if (kind === 'syslog') openSysLog();
+    else if (path === undefined || !fs.exists(path)) return;
+    else if (kind === 'drawer') openDrawer(path);
+    else if (fs.stat(path).type === 'file') openEditor(path);
+  };
   // Another tab changed the disks.
   window.addEventListener('storage', update);
 
@@ -575,5 +673,12 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
   );
 
   update();
-  openShell();
+  const session = memory.session();
+  if (session === null) openShell();
+  else {
+    for (reopening of session) reopen(reopening);
+    reopening = null;
+  }
+  restoring = false;
+  remember();
 }

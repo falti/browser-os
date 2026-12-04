@@ -1,3 +1,4 @@
+import type { SysLog } from '../syslog';
 import { fitRect, moveRect, resizeRect, WindowStack, type Rect, type Size } from './window-stack';
 
 export interface WindowOptions {
@@ -9,6 +10,8 @@ export interface WindowOptions {
   y?: number;
   width?: number;
   height?: number;
+  /** Opens the window filling the desktop; the place above is then the one zooming back returns to. */
+  zoomed?: boolean;
   /** Called when the window is activated, to put the keyboard focus where it belongs. */
   onFocus?: () => void;
   /**
@@ -64,7 +67,16 @@ export class WindowManager {
   private readonly stack = new WindowStack<Win>();
   private active: Win | null = null;
 
-  constructor(private readonly area: HTMLElement) {
+  /**
+   * `onChange` is called after the user's doing changed the layout: a window was opened,
+   * closed, moved, resized, zoomed or brought to the front or back. Windows opening, closing
+   * and zooming are reported to `log`, activation at debug level.
+   */
+  constructor(
+    private readonly area: HTMLElement,
+    private readonly onChange: () => void = () => {},
+    private readonly log?: SysLog,
+  ) {
     new ResizeObserver(() => this.refit()).observe(area);
     // A click on the bare desktop leaves no window active.
     area.addEventListener('pointerdown', (event) => {
@@ -131,13 +143,13 @@ export class WindowManager {
       options.onFocus?.();
       const origin = win.rect;
       return (dx, dy) => this.place(win, moveRect(origin, origin.x + dx, origin.y + dy, this.areaSize));
-    });
+    }, this.onChange);
     onDrag(sizeGadget, () => {
       options.onFocus?.();
       const origin = win.rect;
       return (dx, dy) =>
         this.place(win, resizeRect(origin, origin.width + dx, origin.height + dy, this.areaSize, MIN_SIZE));
-    });
+    }, this.onChange);
 
     win.handle = {
       element,
@@ -150,6 +162,11 @@ export class WindowManager {
     };
     this.area.append(element);
     this.place(win, win.rect);
+    if (options.zoomed) {
+      win.restore = win.rect;
+      this.place(win, { x: 0, y: 0, ...this.areaSize });
+    }
+    this.log?.info('wm', `open "${options.title}" at ${win.rect.x},${win.rect.y} size ${win.rect.width}x${win.rect.height}`);
     this.activate(win);
     return win.handle;
   }
@@ -162,6 +179,18 @@ export class WindowManager {
   /** False when there is no window, or the bare desktop was clicked last. */
   get hasActive(): boolean {
     return this.active !== null;
+  }
+
+  /**
+   * The windows from back to front, each with its place. For a zoomed window that is the
+   * place it returns to.
+   */
+  layout(): { window: ManagedWindow; rect: Rect; zoomed: boolean }[] {
+    return this.stack.order().map((win) => ({
+      window: win.handle!,
+      rect: win.restore ?? win.rect,
+      zoomed: win.restore !== null,
+    }));
   }
 
   /** The active window, as open() returned it. */
@@ -197,6 +226,12 @@ export class WindowManager {
       );
     });
     this.focusActive();
+    this.onChange();
+  }
+
+  /** The title a window shows now; it may have changed since it opened. */
+  private titleOf(win: Win): string {
+    return win.element.querySelector('.window__title')?.textContent ?? win.options.title;
   }
 
   private get areaSize(): Size {
@@ -227,9 +262,14 @@ export class WindowManager {
   }
 
   private raise(win: Win): void {
+    const changed = this.stack.top !== win;
     this.stack.toFront(win);
     this.restack();
     this.setActive(win);
+    if (changed) {
+      this.log?.debug('wm', `to front "${this.titleOf(win)}"`);
+      this.onChange();
+    }
   }
 
   private activate(win: Win): void {
@@ -251,9 +291,11 @@ export class WindowManager {
     if (!this.stack.has(win)) return;
     this.stack.remove(win);
     win.element.remove();
+    this.log?.info('wm', `close "${this.titleOf(win)}"`);
     win.options.onClose?.();
     this.restack();
     this.activateTop();
+    this.onChange();
   }
 
   /** Toggles between filling the desktop and the size and place the window had before. */
@@ -265,15 +307,19 @@ export class WindowManager {
       win.restore = win.rect;
       this.place(win, { x: 0, y: 0, ...this.areaSize });
     }
+    this.log?.info('wm', `${win.restore ? 'zoom' : 'unzoom'} "${this.titleOf(win)}"`);
     this.activate(win);
+    this.onChange();
   }
 
   /** The depth gadget: a window in front goes to the back, any other comes to the front. */
   private changeDepth(win: Win): void {
     if (this.stack.top === win && this.stack.size > 1) {
       this.stack.toBack(win);
+      this.log?.debug('wm', `to back "${this.titleOf(win)}"`);
       this.restack();
       this.activateTop();
+      this.onChange();
     } else {
       this.activate(win);
     }
@@ -290,10 +336,12 @@ export class WindowManager {
 /**
  * Follows the pointer from a press on `handle` until release.
  * `start` returns what to do with the distance moved, or null to ignore this press.
+ * `end` is called when the pointer is let go.
  */
 function onDrag(
   handle: HTMLElement,
   start: (event: PointerEvent) => ((dx: number, dy: number) => void) | null,
+  end: () => void,
 ): void {
   handle.addEventListener('pointerdown', (down) => {
     if (down.button !== 0) return;
@@ -305,6 +353,7 @@ function onDrag(
       handle.removeEventListener('pointermove', onMove);
       handle.removeEventListener('pointerup', stop);
       handle.removeEventListener('pointercancel', stop);
+      end();
     };
     handle.addEventListener('pointermove', onMove);
     handle.addEventListener('pointerup', stop);

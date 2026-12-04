@@ -1,5 +1,6 @@
 import { FsError } from './errors';
 import { formatPath, isInside, parsePath } from './path';
+import type { SysLog } from '../syslog';
 import type { Inode, NodeType, Volume } from './volume';
 
 export interface Stat {
@@ -21,11 +22,17 @@ export interface VolumeInfo {
  * The mounted volumes, addressed by absolute AmigaDOS paths ("Work:Projects/Notes.txt").
  * Names are case-insensitive but keep the case they were created with.
  * Callers with a current directory turn relative paths into absolute ones with resolvePath().
+ *
+ * Given a system log, it reports there every change, every file read and every such call
+ * that fails. Looking around (stat, exists, readDir) is not reported.
  */
 export class FileSystem {
   private readonly mounted = new Map<string, Volume>();
 
-  constructor(volumes: Volume[] = []) {
+  constructor(
+    volumes: Volume[] = [],
+    private readonly log?: SysLog,
+  ) {
     for (const v of volumes) this.mount(v);
   }
 
@@ -33,6 +40,7 @@ export class FileSystem {
     const key = volume.name.toLowerCase();
     if (this.mounted.has(key)) throw new FsError('exists', volume.name);
     this.mounted.set(key, volume);
+    this.log?.info('fs', `mount ${volume.name}: (${volume.used} of ${volume.capacity} bytes used)`);
   }
 
   volumes(): VolumeInfo[] {
@@ -71,6 +79,10 @@ export class FileSystem {
 
   /** With `parents`, also creates missing folders on the way and accepts an existing folder. */
   makeDir(path: string, options: { parents?: boolean } = {}): void {
+    this.traced('info', `makedir ${path}${options.parents ? ' (with parents)' : ''}`, () => this.doMakeDir(path, options));
+  }
+
+  private doMakeDir(path: string, options: { parents?: boolean }): void {
     if (!options.parents) {
       const { volume, parent, name } = this.findParent(path);
       volume.createDir(parent, name);
@@ -86,28 +98,37 @@ export class FileSystem {
   }
 
   readFile(path: string): string {
-    const { volume, node } = this.find(path);
-    return volume.read(node);
+    return this.traced('debug', `read ${path}`, () => {
+      const { volume, node } = this.find(path);
+      return volume.read(node);
+    });
   }
 
   /** Creates the file or replaces its contents; with `append`, adds to the end. */
   writeFile(path: string, content: string, options: { append?: boolean } = {}): void {
-    const { volume, parent, name } = this.findParent(path);
-    volume.writeFile(parent, name, content, options.append);
+    const what = `${options.append ? 'append' : 'write'} ${path} (${content.length} chars)`;
+    this.traced('info', what, () => {
+      const { volume, parent, name } = this.findParent(path);
+      volume.writeFile(parent, name, content, options.append);
+    });
   }
 
   /** Deletes a file or folder. A folder with contents needs `recursive`. */
   remove(path: string, options: { recursive?: boolean } = {}): void {
-    const { volume, node } = this.find(path);
-    volume.remove(node, options.recursive);
+    this.traced('info', `delete ${path}${options.recursive ? ' (with contents)' : ''}`, () => {
+      const { volume, node } = this.find(path);
+      volume.remove(node, options.recursive);
+    });
   }
 
   /** Renames or moves within one volume. The target must not exist. */
   rename(from: string, to: string): void {
-    const source = this.find(from);
-    const target = this.findParent(to);
-    if (source.volume !== target.volume) throw new FsError('cross-device', to);
-    source.volume.move(source.node, target.parent, target.name);
+    this.traced('info', `rename ${from} to ${to}`, () => {
+      const source = this.find(from);
+      const target = this.findParent(to);
+      if (source.volume !== target.volume) throw new FsError('cross-device', to);
+      source.volume.move(source.node, target.parent, target.name);
+    });
   }
 
   /**
@@ -115,6 +136,8 @@ export class FileSystem {
    * A folder needs `recursive`; its contents go into `to`, which is created if missing.
    */
   copy(from: string, to: string, options: { recursive?: boolean } = {}): void {
+    // The reads, writes and makedirs it consists of report themselves, after this line.
+    this.log?.info('fs', `copy ${from} to ${to}`);
     const source = this.stat(from);
     const target = this.exists(to) ? this.stat(to) : undefined;
 
@@ -133,8 +156,24 @@ export class FileSystem {
   }
 
   setProtection(path: string, protection: string): void {
-    const { volume, node } = this.find(path);
-    volume.setProtection(node, protection);
+    this.traced('info', `protect ${path} ${protection}`, () => {
+      const { volume, node } = this.find(path);
+      volume.setProtection(node, protection);
+    });
+  }
+
+  /** Runs one operation and reports it: at `level` when done, as a warning when it fails. */
+  private traced<T>(level: 'debug' | 'info', what: string, run: () => T): T {
+    if (!this.log) return run();
+    let result: T;
+    try {
+      result = run();
+    } catch (e) {
+      this.log.warn('fs', `${what} failed: ${e instanceof FsError ? e.message : e}`);
+      throw e;
+    }
+    this.log.add(level, 'fs', what);
+    return result;
   }
 
   private locate(path: string): { volume: Volume; parts: string[] } {

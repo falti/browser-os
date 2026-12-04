@@ -1,5 +1,6 @@
 import { FsError, resolvePath, type FileSystem } from '../fs';
 import { ALIASES, COMMANDS, ShellError, type CommandContext, type ShellHost } from './commands';
+import type { SysLog } from '../syslog';
 import { tokenize, type Token } from './tokenize';
 
 export interface ShellResult {
@@ -19,6 +20,8 @@ export interface ShellOptions {
   host?: ShellHost;
   /** The system clock, in milliseconds since 1970. Defaults to the real one. */
   now?: () => number;
+  /** The system log: every command line is reported there, and `syslog` prints from it. */
+  log?: SysLog;
 }
 
 const MAX_SCRIPT_DEPTH = 8;
@@ -37,6 +40,7 @@ export class Shell {
   private readonly process: number;
   private readonly host: ShellHost;
   private readonly now: () => number;
+  private readonly log: SysLog | undefined;
 
   constructor(
     readonly fs: FileSystem,
@@ -46,6 +50,7 @@ export class Shell {
     this.process = options.process ?? 1;
     this.host = options.host ?? {};
     this.now = options.now ?? Date.now;
+    this.log = options.log;
   }
 
   get prompt(): string {
@@ -67,6 +72,7 @@ export class Shell {
       const redirect = takeRedirect(args);
       const first = args.shift();
       if (!first) return done(true);
+      this.log?.info('shell', `${this.process}${depth > 0 ? ' script' : ''}> ${line.trim()}`);
 
       const name = first.text.toLowerCase();
       const command = COMMANDS.get(ALIASES.get(name) ?? name);
@@ -77,6 +83,7 @@ export class Shell {
         fs: this.fs,
         host: this.host,
         now: this.now,
+        log: this.log,
         get cwd() {
           return shell.cwd;
         },
@@ -109,10 +116,12 @@ export class Shell {
         lines.length = 0; // even if the write fails, the text was not meant for the window
         this.fs.writeFile(resolvePath(redirect.path, this.cwd), text, { append: redirect.append });
       }
+      if (!ok) this.log?.warn('shell', `${this.process}> failed: ${line.trim()}`);
       return done(ok);
     } catch (e) {
       if (!(e instanceof FsError || e instanceof ShellError)) throw e;
       lines.push(e.message);
+      this.log?.warn('shell', `${this.process}> failed: ${e.message}`);
       return done(false);
     }
   }

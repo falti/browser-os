@@ -1,4 +1,5 @@
 import { FsError, isInside, resolvePath, type FileSystem } from '../fs';
+import { formatEntry, type SysLog } from '../syslog';
 import { formatDate, formatDateWithDay } from './date';
 import type { Token } from './tokenize';
 
@@ -30,6 +31,8 @@ export interface CommandContext {
   clear(): void;
   /** What the surrounding window system offers; empty when there is none. */
   host: ShellHost;
+  /** The system log, if there is one. */
+  log: SysLog | undefined;
   /** The system time, in milliseconds since 1970. */
   now(): number;
   /** Runs each line of `text` as a command and stops at the first that fails. False if one did. */
@@ -296,6 +299,18 @@ export const COMMANDS = new Map<string, Command>(
         const path = resolvePath(name!, ctx.cwd);
         if (ctx.fs.exists(path) && ctx.fs.stat(path).type === 'dir') throw new FsError('not-file', name);
         ctx.host.edit(path);
+      },
+    },
+
+    syslog: {
+      usage: 'syslog [lines]',
+      summary: 'Show the newest lines of the system log (20 if not told)',
+      run(ctx, args) {
+        const [count = '20'] = expect(args, 0, 1);
+        if (!/^\d+$/.test(count)) throw new ShellError(`${count}: Not a number`);
+        if (!ctx.log) throw new ShellError('syslog: No system log');
+        const entries = ctx.log.entries();
+        for (const entry of entries.slice(Math.max(0, entries.length - Number(count)))) ctx.print(formatEntry(entry));
       },
     },
 
