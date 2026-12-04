@@ -1,7 +1,8 @@
-// Compiles the AssemblyScript programs in userland/ to WebAssembly and writes them, as
-// base64, into TypeScript modules that are checked in:
+// Compiles the AssemblyScript programs in userland/ to WebAssembly, assembles those written
+// in WebAssembly text (.wat), and writes them, as base64, into TypeScript modules that are
+// checked in:
 //
-//   userland/programs/*.ts  ->  src/seed-programs.generated.ts   (put on Work: at first boot)
+//   userland/programs/*.ts, *.wat  ->  src/seed-programs.generated.ts   (put on Work: at first boot)
 //   userland/fixtures/*.ts  ->  tests/fixtures/wasm.generated.ts (for the tests)
 //
 // So running or testing Browser OS needs no compiler; run this after changing userland/.
@@ -10,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import asc from 'assemblyscript/asc';
+import binaryen from 'binaryen';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const temp = await mkdtemp(join(tmpdir(), 'bos-userland-'));
@@ -36,6 +38,15 @@ async function compileAll(dir) {
       throw new Error(`failed to compile ${dir}/${source}: ${error.message}`);
     }
     programs[name] = await readFile(out);
+  }
+  // WebAssembly text, assembled as the system's own "assemble" does it (src/compiler/wat.ts).
+  for (const source of (await readdir(join(root, dir))).filter((f) => f.endsWith('.wat')).sort()) {
+    const module = binaryen.parseText(await readFile(join(root, dir, source), 'utf8'));
+    module.setFeatures(binaryen.Features.All);
+    binaryen.setOptimizeLevel(0);
+    binaryen.setShrinkLevel(0);
+    programs[basename(source, '.wat')] = Buffer.from(module.emitBinary());
+    module.dispose();
   }
   return programs;
 }

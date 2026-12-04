@@ -65,7 +65,9 @@ export function createWebAudio(target: Window & typeof globalThis = window): Aud
       out.connect(ctx.destination);
       const sources: AudioScheduledSourceNode[] = [];
 
-      let at = ctx.currentTime + 0.02;
+      // Everything is set on the audio clock, which no busy page holds up.
+      const now = ctx.currentTime + 0.02;
+      let at = now + (voice.delay ?? 0) / 1000;
       for (const note of voice.notes) {
         const seconds = note.ms / 1000;
         const start = at;
@@ -108,11 +110,17 @@ export function createWebAudio(target: Window & typeof globalThis = window): Aud
 
       // When the last note is over, nothing of the tune is left connected.
       sources.at(-1)?.addEventListener('ended', () => out.disconnect());
-      return () => {
-        out.disconnect();
+      return (after = 0) => {
+        // Later: counted from the same moment as the tune that takes this one's place.
+        const end = after > 0 ? now + after / 1000 : 0;
+        if (end === 0) out.disconnect();
+        else {
+          out.gain.setValueAtTime(out.gain.value, Math.max(now, end - FADE));
+          out.gain.linearRampToValueAtTime(0, end);
+        }
         for (const source of sources) {
           try {
-            source.stop();
+            source.stop(end);
           } catch {
             // Over already.
           }

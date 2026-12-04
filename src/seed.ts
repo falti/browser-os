@@ -5,6 +5,8 @@ import countSource from '../userland/programs/Count.ts?raw';
 import greetSource from '../userland/programs/Greet.wat?raw';
 import helloSource from '../userland/programs/Hello.ts?raw';
 import jingleSource from '../userland/programs/Jingle.tune?raw';
+import trackerSong from '../userland/programs/Tracker.song?raw';
+import trackerSource from '../userland/programs/Tracker.wat?raw';
 import tuneSource from '../userland/programs/Tune.js?raw';
 import type { StorageBackend } from './storage/backend';
 
@@ -29,7 +31,8 @@ function chime(): Uint8Array {
 /**
  * What a new disk holds. A string is a text file's contents, bytes a binary file's; null
  * makes a directory. The WebAssembly programs are compiled from userland/programs, and their
- * sources lie beside them, to be changed and compiled again with `compile`.
+ * sources lie beside them, to be changed and compiled again with `compile`, or, for the
+ * tracker, which is written in WebAssembly text, with `assemble`.
  */
 const SEED: Record<string, Record<string, string | Uint8Array | null>> = {
   System: {
@@ -106,6 +109,9 @@ const SEED: Record<string, Record<string, string | Uint8Array | null>> = {
     'Projects/Greet.wat': greetSource,
     'Projects/Hello.wasm': fromBase64(PROGRAMS.Hello!),
     'Projects/Count.wasm': fromBase64(PROGRAMS.Count!),
+    'Projects/Tracker.wat': trackerSource,
+    'Projects/Tracker.wasm': fromBase64(PROGRAMS.Tracker!),
+    'Projects/Tracker.song': trackerSong,
     Downloads: null,
     ReadMe: [
       'Welcome to Browser OS.',
@@ -130,6 +136,11 @@ const SEED: Record<string, Record<string, string | Uint8Array | null>> = {
       '  run Projects/Tune.js       hear a program play a tune',
       '  play C4 E4 G4 C5:400       play notes; "play Projects/Jingle.tune" plays a file',
       '  play Projects/Chime.8svx   play a recording (8SVX or WAV, 8 bit); so does a double click',
+      '  cd Projects',
+      '  run Tracker.wasm           a music tracker with four channels, or double-click it:',
+      '                             Shift+Enter plays its song, Space switches editing on.',
+      '                             "ed Tracker.wat" shows its text, which lists all keys,',
+      '                             and "assemble Tracker.wat" makes the program anew',
       '',
     ].join('\n'),
   },

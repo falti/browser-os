@@ -9,14 +9,20 @@ export interface Voice {
   volume: number;
   /** The samples the notes may name. */
   samples: ReadonlyMap<number, Sample>;
+  /** Milliseconds from now at which the tune begins; none means at once. */
+  delay?: number;
 }
 
 /** What really makes sound: Web Audio in the browser (web-audio.ts), a fake in the tests. */
 export interface AudioBackend {
   /** False while audio cannot start, as in a browser before the first click or key press. */
   ready(): boolean;
-  /** Starts a tune at once and returns what ends it early. */
-  start(voice: Voice): () => void;
+  /**
+   * Starts a tune, at once or after the voice's delay, and returns what ends it early: at
+   * once, or `after` milliseconds from then. A tune that takes another's place after a delay
+   * ends the other with the same number, so that the one stops as the other begins.
+   */
+  start(voice: Voice): (after?: number) => void;
 }
 
 export interface SoundOptions {
@@ -33,11 +39,17 @@ export interface PlayOptions {
   /** Who plays, for the log. */
   owner?: string;
   samples?: ReadonlyMap<number, Sample>;
+  /**
+   * Milliseconds from now at which the tune begins. Until then the tune before it on the
+   * channel goes on. This is how a program keeps time: it hands a note over ahead of the
+   * moment it is due, and what the page is busy with in between does not delay the sound.
+   */
+  delay?: number;
 }
 
 /** Sound as one program has it: its own samples, and its tunes end with it. */
 export interface SoundClient {
-  play(notes: Note[], channel: number): Promise<void>;
+  play(notes: Note[], channel: number, delay?: number): Promise<void>;
   /** Ends this program's tune on one channel, or on all. */
   stop(channel?: number): void;
   /** Keeps a sample under a number for later notes; null forgets it. */
@@ -48,8 +60,10 @@ export interface SoundClient {
 
 interface Playing {
   owner: string;
-  /** Ends the sound itself; the tune still takes its time. */
-  silence(): void;
+  /** Ends the sound itself, now or after so many milliseconds; the tune still takes its time. */
+  silence(after?: number): void;
+  /** Ends, at once, the tune this one took the place of, if that one is still to be heard. */
+  before?: () => void;
   timer: ReturnType<typeof setTimeout>;
   done(): void;
 }
@@ -133,6 +147,7 @@ export class Sound {
    */
   play(notes: Note[], options: PlayOptions = {}): Promise<void> {
     const { channel = 0, owner = 'system', samples = NO_SAMPLES } = options;
+    const delay = Math.max(0, options.delay ?? 0);
     if (!Number.isInteger(channel) || channel < 0 || channel >= CHANNELS) {
       throw new SoundError(`A channel is numbered 0 to ${CHANNELS - 1}`);
     }
@@ -141,25 +156,28 @@ export class Sound {
         throw new SoundError(`There is no sample ${note.sample ?? ''}`.trimEnd());
       }
     }
-    this.end(channel);
+    // The tune before this one sounds on until this one begins.
+    const before = this.channels[channel];
+    this.end(channel, delay);
     const ms = tuneLength(notes);
     if (ms === 0) return Promise.resolve();
 
     const { on, volume } = this.settings();
-    let silence = () => {};
+    let silence = (_after?: number) => {};
     let heard = 'played';
     if (!on) heard = 'not heard: sound is off';
     else if (!this.backend) heard = 'not heard: no audio';
     else if (!this.backend.ready()) heard = 'not heard: the browser waits for a click or a key first';
     else {
       try {
-        const stop = this.backend.start({ notes, volume: volume / 100, samples });
+        const stop = this.backend.start({ notes, volume: volume / 100, samples, ...(delay > 0 ? { delay } : {}) });
         let stopped = false;
-        silence = () => {
-          if (stopped) return;
+        silence = (after = 0) => {
+          // Ending at once still counts after an ending that was set for later.
+          if (stopped && after > 0) return;
           stopped = true;
           try {
-            stop();
+            stop(after);
           } catch (e) {
             this.log?.warn('sound', `Could not stop: ${e instanceof Error ? e.message : e}`);
           }
@@ -169,25 +187,28 @@ export class Sound {
         this.log?.warn('sound', `Could not play: ${e instanceof Error ? e.message : e}`);
       }
     }
-    this.log?.debug('sound', `${owner}: ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}, ${Math.round(ms)} ms, channel ${channel}, ${heard}`);
+    this.log?.debug('sound', `${owner}: ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}, ${Math.round(ms)} ms, channel ${channel}${delay > 0 ? ` in ${Math.round(delay)} ms` : ''}, ${heard}`);
 
     return new Promise((resolve) => {
       const playing: Playing = {
         owner,
-        silence: () => silence(),
-        timer: setTimeout(() => this.end(channel), ms),
+        silence: (after) => silence(after),
+        timer: setTimeout(() => this.end(channel), delay + ms),
         done: resolve,
       };
+      if (delay > 0 && before) playing.before = () => before.silence();
       this.channels[channel] = playing;
     });
   }
 
-  private end(channel: number): void {
+  /** Ends the tune on a channel: at once, or its sound only `after` milliseconds from now. */
+  private end(channel: number, after = 0): void {
     const playing = this.channels[channel];
     if (!playing) return;
     this.channels[channel] = undefined;
     clearTimeout(playing.timer);
-    playing.silence();
+    if (after === 0) playing.before?.();
+    playing.silence(after);
     playing.done();
   }
 
@@ -226,7 +247,7 @@ export class Sound {
     // Two runs of one program are two owners.
     const owner = `${name}#${++this.clients}`;
     return {
-      play: (notes, channel) => this.play(notes, { channel, owner, samples }),
+      play: (notes, channel, delay) => this.play(notes, { channel, owner, samples, delay }),
       stop: (channel) => this.stop(channel, owner),
       setSample: (slot, sample) => {
         if (sample) samples.set(slot, sample);

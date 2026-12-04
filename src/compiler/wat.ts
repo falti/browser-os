@@ -16,6 +16,11 @@ export function assembleProgram(name: string, text: string): CompileOutput {
     try {
       // Otherwise the writer may refuse what the parser took (bulk memory, sign extension...).
       module.setFeatures(binaryen.Features.All);
+      // The writer tidies the instructions by these levels, and the AssemblyScript compiler
+      // leaves its own behind: a text is to become the same program whatever ran before, with
+      // its instructions as they were written.
+      binaryen.setOptimizeLevel(0);
+      binaryen.setShrinkLevel(0);
       binary = module.emitBinary();
     } finally {
       module.dispose();

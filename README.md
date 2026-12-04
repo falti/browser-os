@@ -50,7 +50,7 @@ sound 50
 
 A tune is text: notes by name (`C4`, `F#3`, `Bb5`) or in Hertz, `-` for a rest, and behind a colon the length in milliseconds. `square`, `triangle`, `sawtooth`, `sine` and `noise` set the sound of the notes that follow, `len:` their length, `vol:` their volume in percent. `sound` switches it on and off, ends all tunes (`sound stop`) or sets the volume; the Workbench menu has the switch too, and a requester that reports an error beeps.
 
-Programs make sound the same way, as data: `await sound.play('C4 E4 G4', channel)` in JavaScript, `playTune("C4 E4 G4")` from `"sys"` in AssemblyScript. A program can also hand over short samples (up to 64 KB of signed 8-bit values each, eight a program) and play notes with them. `run Projects/Tune.js` shows all of it; Edit in the Icons menu opens its text. A program cannot play a sound file or anything from the network, and its sound ends when it does.
+Programs make sound the same way, as data: `await sound.play('C4 E4 G4', channel)` in JavaScript, `playTune("C4 E4 G4")` from `"sys"` in AssemblyScript. A program can also hand over short samples (up to 64 KB of signed 8-bit values each, eight a program) and play notes with them. `run Projects/Tune.js` shows all of it; Edit in the Icons menu opens its text. A program that keeps time itself hands a note over a little early and says when it is to sound (`sound.start(tune, channel, { at: Date.now() + 100 })`), so that a busy screen does not make it late. A program cannot play a sound file or anything from the network, and its sound ends when it does.
 
 Recordings play too, as long as they are 8-bit PCM: the Amiga's 8SVX files, WAV files (8 bits; stereo is mixed into one channel), and bare signed values from any file when you say so. A double click on a `.8svx`, `.iff` or `.wav` file plays it.
 
@@ -63,3 +63,25 @@ play Dump.bin raw 11025
 A recording may hold up to 1 MB and last up to 60 seconds. The files are read by Browser OS itself, never by the browser's own decoders, so nothing else (MP3, 16-bit WAV, compressed 8SVX) plays.
 
 The browser allows no sound before the first click or key press; until then tunes play in silence. Not built yet: effects and envelopes, stereo, MOD files, a volume gadget. Safari was not tried.
+
+## Tracker
+
+`Projects/Tracker.wasm` is a music tracker with four channels in the spirit of the Amiga's, written by hand in WebAssembly text. Double-click it, or:
+
+```
+cd Projects
+run Tracker.wasm
+```
+
+It opens `Tracker.song` of its drawer (`run Tracker.wasm My.song` opens or begins another). A song is a list of positions that each name a pattern, and a pattern is 64 rows of four cells, one for each channel: `C-3 1 C40` is the note C of octave 3, played with sample 1, with effect C (volume) at 40.
+
+- Shift+Enter plays the song, Enter the pattern, Escape or Space stops.
+- Space switches editing on. The arrows move the cursor; on the note of a cell the keys `Z S X D C V G B H N J M` and `Q 2 W 3 E R 5 T 6 Y 7 U` are a piano (by their place on the keyboard, so the same on every layout), on the other parts of a cell you type the hex digits. Delete empties. After each key the cursor goes down a row.
+- The buttons change the position, its pattern, the song's length and speed, the sample new notes get, and the piano's octave; SAVE writes the song.
+- Effects: `Cxx` volume (00 to 40), `Fxx` speed in ticks to a row, `Dxx` on to the next position, `Bxx` on to position xx. `C00` without a note silences a channel.
+
+The eight samples (square, pulse, triangle, sawtooth, pluck, kick, snare, hi-hat) are calculated by the program when it starts, and the song is a text file of fixed layout that the text editor opens too. `ed Tracker.wat` shows the whole program with its comments, `assemble Tracker.wat` makes it anew after a change, and `hex Tracker.wasm` lists its instructions.
+
+For this, programs got a `tracker` gadget (the face you see, described as data; it reports the keys pressed in it), and WebAssembly programs got windows.
+
+Not built: MOD files (they need more and longer samples than the sound system holds, and repeat points), effects that change a note while it sounds (slides, vibrato, arpeggio), samples from files, copy and paste, undo, and a warning before unsaved changes are lost.

@@ -15,6 +15,7 @@ export {
   checkChannel,
   checkSample,
   checkSlot,
+  checkStart,
   checkTune,
   MAX_NOTES,
   MAX_NOTE_MS,

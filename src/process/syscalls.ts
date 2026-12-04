@@ -1,5 +1,5 @@
 import { FsError, resolvePath, type FileSystem } from '../fs';
-import { checkChannel, checkSample, checkSlot, checkTune, SoundError, type Note, type Sample } from '../sound/tune';
+import { checkChannel, checkSample, checkSlot, checkStart, checkTune, SoundError, type Note, type Sample } from '../sound/tune';
 import { GadgetError, parseContent, parseTitle, parseWindowSpec, type Gadget, type WindowEvent, type WindowSpec } from './gadgets';
 
 /** A system call that was made wrongly: unknown name, or arguments of the wrong kind. */
@@ -32,8 +32,11 @@ export interface WindowHost {
  * What is handed in here has been checked already.
  */
 export interface SoundHost {
-  /** Starts a tune on a channel; the promise is fulfilled when the tune is over or was ended. */
-  play(notes: Note[], channel: number): Promise<void>;
+  /**
+   * Starts a tune on a channel, at once or `delay` milliseconds from now; the promise is
+   * fulfilled when the tune is over or was ended.
+   */
+  play(notes: Note[], channel: number, delay?: number): Promise<void>;
   /** Ends the program's tune on one channel, or on all. */
   stop(channel?: number): void;
   /** Keeps a sample under a number for later notes; null forgets it. */
@@ -136,8 +139,9 @@ export function createSyscalls(env: ProcessEnv): (name: string, args: unknown[])
     'win.close': (id) => windows().close(windowId(id)),
 
     // A tune is text or a list of notes; with `wait` the answer comes when it is over.
-    'sound.play': (tune, channel, wait) => {
-      const over = sound().play(checkTune(tune), checkChannel(channel));
+    // `at` is the time of day at which the tune is to begin, for a program that keeps time.
+    'sound.play': (tune, channel, wait, at) => {
+      const over = sound().play(checkTune(tune), checkChannel(channel), checkStart(at, Date.now()));
       return flag(wait, 'wait') ? over : undefined;
     },
     'sound.stop': (channel) => sound().stop(channel === undefined ? undefined : checkChannel(channel)),

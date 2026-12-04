@@ -89,9 +89,11 @@ const __bosMain = (() => {
   };
   // Sound is described as data too: a tune is text ("C4 E4:400 G4") or a list of notes.
   // play waits until the tune is over, start does not; a sample is bytes kept under a number.
+  // start(tune, channel, { at }) sets the tune to begin at a time of day (as Date.now()
+  // counts it), up to two seconds ahead: handed over early, it begins on time.
   const sound = Object.freeze({
     play: (tune, channel) => call('sound.play', tune, channel, true),
-    start: (tune, channel) => call('sound.play', tune, channel, false),
+    start: (tune, channel, options) => call('sound.play', tune, channel, false, options && options.at),
     stop: (channel) => call('sound.stop', channel),
     beep: () => call('sound.play', 'A5:120', 3, true),
     sample: (slot, data, options) => call('sound.sample', slot, data === undefined ? null : data,

@@ -670,3 +670,22 @@ body {
 .program-view__field .gt-label {
   text-align: left;
 }
+
+/* The tracker gadget of a program's window (the look is the design system's .trk). */
+.trk__lcd--stack {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  white-space: pre;
+}
+
+.trk:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+.trk__row {
+  cursor: default;
+  user-select: none;
+}

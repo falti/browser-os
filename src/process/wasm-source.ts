@@ -18,7 +18,7 @@ import { buildWorkerCode, type ProgramConfig } from './worker-source';
  *     AmigaDOS paths ("Work:Notes", "/" for the parent); "." and ".." work as well.
  *   - An open file is held whole in memory and written back when it is closed or the
  *     program ends.
- *   - Beyond WASI there is the import module "bos", so far with sound only.
+ *   - Beyond WASI there is the import module "bos": sound, and windows.
  *
  * Like the bootstrap it is kept as text, and must not contain a backtick.
  */
@@ -387,6 +387,32 @@ for (const name of ['clock_res_get', 'fd_advise', 'fd_allocate', 'fd_fdstat_set_
   wasi[name] = () => E.NOSYS;
 }
 
+// The windows of the program by number, each with its wait for the next event, if one is
+// under way.
+const wins = new Map();
+let nextWin = 1;
+const win = (id) => {
+  const w = wins.get(id);
+  if (!w) throw new Refused(E.BADF);
+  return w;
+};
+const json = (ptr, length) => {
+  try { return JSON.parse(string(ptr, length)); } catch (e) { throw new Refused(E.INVAL); }
+};
+// An event as text. The first line says what happened, its words separated by one blank:
+//   click <id>     enter <id>     close
+//   key <id> <0, or 1 with Shift> <which key: KeyA> <what it types: a>
+//   pick <id> <row> <cell>
+// Then one line "<id>=<value>" for every field and checkbox of the window.
+const eventText = (event) => {
+  const head = event.type === 'key' ? ['key', event.id, event.shift ? 1 : 0, event.code, event.key]
+    : event.type === 'pick' ? ['pick', event.id, event.row, event.cell]
+    : event.type === 'close' ? ['close'] : [event.type, event.id];
+  const lines = [head.join(' ')];
+  for (const [id, value] of Object.entries(event.values || {})) lines.push(id + '=' + String(value).replace(/\n/g, ' '));
+  return lines.join('\n');
+};
+
 // What Browser OS offers beyond WASI, as the import module "bos". Each goes through a
 // system call like everything else. A tune is handed over as text.
 const bos = {
@@ -394,11 +420,49 @@ const bos = {
     const tune = string(ptr, length);
     await (wait ? sound.play(tune, channel) : sound.start(tune, channel));
   }),
+  // The same without waiting, to begin at a time of day in milliseconds (0: at once).
+  sound_play_at: waiting(async (ptr, length, channel, at) => {
+    await sound.start(string(ptr, length), channel, { at: Number(at) });
+  }),
   sound_stop: waiting(async (channel) => {
     await sound.stop(channel < 0 ? undefined : channel);
   }),
   sound_sample: waiting(async (slot, ptr, length, rate, loop) => {
     await sound.sample(slot, length === 0 ? null : mem().slice(ptr, ptr + length), { rate, loop: loop !== 0 });
+  }),
+
+  // Windows. What a window shows crosses as JSON text, the same description a JavaScript
+  // program hands to openWindow, and is checked by the system like that one.
+  win_open: waiting(async (ptr, length, resultPtr) => {
+    const handle = await openWindow(json(ptr, length));
+    wins.set(nextWin, { handle, pending: null });
+    view().setUint32(resultPtr, nextWin++, true);
+  }),
+  win_show: waiting(async (id, ptr, length) => {
+    await win(id).handle.show(json(ptr, length));
+  }),
+  win_title: waiting(async (id, ptr, length) => {
+    await win(id).handle.setTitle(string(ptr, length));
+  }),
+  // Waits for what happens in the window, at most timeout milliseconds (below 0: for as
+  // long as it takes), and writes it as text; nothing written means nothing happened. A
+  // wait that ran out is kept, for a window allows one wait at a time.
+  win_event: waiting(async (id, ptr, capacity, usedPtr, timeout) => {
+    const w = win(id);
+    if (!w.pending) w.pending = w.handle.event();
+    const event = timeout < 0 ? await w.pending : await Promise.race([w.pending, sleep(timeout).then(() => null)]);
+    let bytes = new Uint8Array(0);
+    if (event) {
+      w.pending = null;
+      bytes = encoder.encode(eventText(event)).subarray(0, capacity);
+    }
+    mem().set(bytes, ptr);
+    view().setUint32(usedPtr, bytes.length, true);
+  }),
+  win_close: waiting(async (id) => {
+    const w = win(id);
+    wins.delete(id);
+    await w.handle.close();
   }),
 };
 

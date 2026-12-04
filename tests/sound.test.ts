@@ -5,6 +5,7 @@ import { createSyscalls, startProcess, SyscallError, type ProcessEnv, type Sound
 import { Shell } from '../src/shell';
 import {
   checkSample,
+  checkStart,
   checkTune,
   MAX_NOTES,
   MAX_SAMPLE_BYTES,
@@ -31,15 +32,20 @@ function fakeAudio(ready = true) {
   const started: Voice[] = [];
   const stopped: Voice[] = [];
   const state = { ready, broken: false };
+  /** How long after the call each stop was to take effect. */
+  const after: number[] = [];
   const backend: AudioBackend = {
     ready: () => state.ready,
     start(voice) {
       if (state.broken) throw new Error('no device');
       started.push(voice);
-      return () => stopped.push(voice);
+      return (later = 0) => {
+        stopped.push(voice);
+        after.push(later);
+      };
     },
   };
-  return { backend, started, stopped, state };
+  return { backend, started, stopped, state, after };
 }
 
 const settled = async (promise: Promise<unknown>): Promise<boolean> => {
@@ -216,6 +222,43 @@ describe('the sound system', () => {
     expect(audio.stopped).toHaveLength(1);
     expect(await settled(sound.play([]))).toBe(true);
     expect(audio.started).toHaveLength(1);
+  });
+
+  it('sets a tune to begin later, and lets the one before it sound until then', async () => {
+    const audio = fakeAudio();
+    const sound = new Sound({ backend: audio.backend });
+    const first = sound.play(tune);
+    const second = sound.play(tune, { delay: 80 });
+    // The first counts as over, but is only silenced when the second begins.
+    expect(await settled(first)).toBe(true);
+    expect(audio.started[1]!.delay).toBe(80);
+    expect(audio.after).toEqual([80]);
+    // The second takes its time from when it begins.
+    vi.advanceTimersByTime(279);
+    expect(await settled(second)).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(await settled(second)).toBe(true);
+  });
+
+  it('ends at once both a tune that has not begun and the one it was to replace', async () => {
+    const audio = fakeAudio();
+    const sound = new Sound({ backend: audio.backend });
+    void sound.play(tune);
+    const second = sound.play(tune, { delay: 80 });
+    sound.stop(0);
+    expect(await settled(second)).toBe(true);
+    expect(audio.after).toEqual([80, 0, 0]);
+    expect(audio.stopped.slice(1)).toEqual([audio.started[0], audio.started[1]]);
+  });
+
+  it('counts the time to a start from the time of day, within limits', () => {
+    expect(checkStart(undefined, 1000)).toBe(0);
+    expect(checkStart(1100, 1000)).toBe(100);
+    expect(checkStart(900, 1000)).toBe(0);
+    expect(checkStart(0, 1000)).toBe(0);
+    expect(checkStart(99_999, 1000)).toBe(2000);
+    expect(() => checkStart('soon', 1000)).toThrow(SoundError);
+    expect(() => checkStart(Number.NaN, 1000)).toThrow(SoundError);
   });
 
   it('has four channels, and a tune takes the place of the one on its channel', async () => {

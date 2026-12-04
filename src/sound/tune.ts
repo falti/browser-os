@@ -55,6 +55,8 @@ export const SAMPLE_SLOTS = 8;
 export const MAX_SAMPLE_BYTES = 64 * 1024;
 export const MIN_SAMPLE_RATE = 1000;
 export const MAX_SAMPLE_RATE = 48_000;
+/** How far ahead a tune may be set to start, in milliseconds. */
+export const MAX_DELAY_MS = 2000;
 
 const DEFAULT_MS = 200;
 
@@ -204,6 +206,16 @@ export function checkChannel(value: unknown): number {
 }
 
 export const checkSlot = slot;
+
+/**
+ * Checks the moment a tune is to start, given as the time of day in milliseconds (what
+ * `Date.now()` tells, in a program as in the page), and returns how long that is from `now`:
+ * nothing for a moment that is past or not named, and never more than MAX_DELAY_MS.
+ */
+export function checkStart(at: unknown, now: number): number {
+  if (at === undefined || at === null) return 0;
+  return Math.min(MAX_DELAY_MS, Math.max(0, number(at, 'at') - now));
+}
 
 /**
  * Checks a sample that came from a program: bytes read as signed 8-bit values, and the rate
