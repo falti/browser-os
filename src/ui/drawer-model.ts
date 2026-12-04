@@ -38,9 +38,9 @@ export function nameProblem(name: string): string | null {
   return null;
 }
 
-/** True for the name of a program: a file `run` can start, told by its ending ".js". */
+/** True for the name of a program: a file `run` can start, told by its ending ".js" or ".wasm". */
 export function isProgram(name: string): boolean {
-  return /.\.js$/i.test(name);
+  return /.\.(js|wasm)$/i.test(name);
 }
 
 /** The contents of a drawer: drawers first, then files, each group sorted by name. */

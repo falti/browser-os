@@ -20,11 +20,18 @@ export interface ShellHost {
   /** Opens the text editor on a file, given as an absolute path. The file need not exist yet. */
   edit?(path: string): void;
   /**
-   * Starts a JavaScript program in this Shell's window. `path` is absolute, `source` the
-   * program's text, `args` the words after its name. Returns at once; the program runs on.
-   * When it has ended, the host must call the Shell's resume().
+   * Starts a program in this Shell's window. `path` is absolute, `source` the text of a
+   * JavaScript program or the bytes of a WebAssembly one, `args` the words after its name.
+   * Returns at once; the program runs on. When it has ended, the host must call the Shell's
+   * resume().
    */
-  runProgram?(path: string, source: string, args: string[]): void;
+  runProgram?(path: string, source: string | Uint8Array, args: string[]): void;
+  /**
+   * Starts the compilation of the source file `source` into the program `output` (both
+   * absolute) in this Shell's window. Returns at once; when the compiler has ended, the host
+   * must call the Shell's resume(), as after a program.
+   */
+  compile?(source: string, output: string): void;
 }
 
 export interface CommandContext {
@@ -44,10 +51,12 @@ export interface CommandContext {
   /** Runs each line of `text` as a command and stops at the first that fails. False if one did. */
   runScript(text: string): boolean;
   /**
-   * Starts a JavaScript program in the Shell's window and returns at once. A script that
-   * does this waits there until the program has ended.
+   * Starts a program (JavaScript text or WebAssembly bytes) in the Shell's window and
+   * returns at once. A script that does this waits there until the program has ended.
    */
-  runProgram(path: string, source: string, args: string[]): void;
+  runProgram(path: string, source: string | Uint8Array, args: string[]): void;
+  /** Starts the compiler in the Shell's window and returns at once; a script waits as for a program. */
+  compile(source: string, output: string): void;
 }
 
 export interface Command {
@@ -68,6 +77,24 @@ function takeKeyword(args: Token[], ...words: string[]): boolean {
     }
   }
   return found;
+}
+
+/**
+ * The work of `compile` and `assemble`: a source file with the ending `ext` becomes a .wasm
+ * program, beside the source unless told otherwise, and in a directory that is named.
+ */
+function translate(ctx: CommandContext, args: Token[], command: string, ext: string): void {
+  takeKeyword(args, 'to');
+  const [from, to] = expect(args, 1, 2);
+  const source = ctx.fs.realPath(resolvePath(from!, ctx.cwd));
+  if (ctx.fs.stat(source).type !== 'file') throw new FsError('not-file', from);
+  const ending = new RegExp(`\\.${ext}$`, 'i');
+  if (!ending.test(source)) throw new ShellError(`${command}: The source must be a .${ext} file`);
+  const name = source.slice(Math.max(source.lastIndexOf('/'), source.lastIndexOf(':')) + 1);
+  const program = name.replace(ending, '.wasm');
+  let output = resolvePath(to ?? program, to === undefined ? resolvePath('/', source) : ctx.cwd);
+  if (ctx.fs.exists(output) && ctx.fs.stat(output).type === 'dir') output = resolvePath(program, output);
+  ctx.compile(source, output);
 }
 
 /** Removes Unix-style flags ("-rf") and returns their letters. Quote a name that starts with a dash. */
@@ -308,19 +335,37 @@ export const COMMANDS = new Map<string, Command>(
         const [name] = expect(args, 1, 1);
         if (!ctx.host.edit) throw new ShellError('ed: No window system');
         const path = resolvePath(name!, ctx.cwd);
-        if (ctx.fs.exists(path) && ctx.fs.stat(path).type === 'dir') throw new FsError('not-file', name);
+        if (ctx.fs.exists(path)) {
+          const stat = ctx.fs.stat(path);
+          if (stat.type === 'dir') throw new FsError('not-file', name);
+          if (stat.binary) throw new FsError('not-text', name);
+        }
         ctx.host.edit(path);
       },
     },
 
     run: {
       usage: 'run <program> [arguments]',
-      summary: 'Run a JavaScript program; Ctrl+C stops it',
+      summary: 'Run a JavaScript or WebAssembly program; Ctrl+C stops it',
       run(ctx, args) {
         const [name, ...rest] = expect(args, 1);
         const path = resolvePath(name!, ctx.cwd);
-        ctx.runProgram(path, ctx.fs.readFile(path), rest);
+        // A file that is not text can only be a WebAssembly module; the sandbox finds out.
+        const source = ctx.fs.stat(path).binary ? ctx.fs.readBytes(path) : ctx.fs.readFile(path);
+        ctx.runProgram(path, source, rest);
       },
+    },
+
+    compile: {
+      usage: 'compile <source> [to <program>]',
+      summary: 'Compile an AssemblyScript source file to a WebAssembly program',
+      run: (ctx, args) => translate(ctx, args, 'compile', 'ts'),
+    },
+
+    assemble: {
+      usage: 'assemble <source> [to <program>]',
+      summary: 'Assemble a WebAssembly text file (.wat) to a program',
+      run: (ctx, args) => translate(ctx, args, 'assemble', 'wat'),
     },
 
     syslog: {
@@ -368,4 +413,6 @@ export const ALIASES = new Map<string, string>([
   ['clear', 'cls'],
   ['exit', 'endshell'],
   ['edit', 'ed'],
+  ['asc', 'compile'],
+  ['wat2wasm', 'assemble'],
 ]);

@@ -9,6 +9,8 @@ export interface Stat {
   size: number;
   modified: number;
   protection: string;
+  /** True for a file whose contents are not text. Absent otherwise. */
+  binary?: true;
 }
 
 export interface VolumeInfo {
@@ -113,6 +115,26 @@ export class FileSystem {
     });
   }
 
+  /** The contents as bytes: exactly those written for a binary file, UTF-8 for a text file. */
+  readBytes(path: string): Uint8Array {
+    return this.traced('debug', `read ${path}`, () => {
+      const { volume, node } = this.find(path);
+      return volume.readBytes(node);
+    });
+  }
+
+  /**
+   * Like writeFile, with bytes. Bytes that spell text make an ordinary text file; anything
+   * else makes a binary file, which readFile can only show roughly.
+   */
+  writeBytes(path: string, bytes: Uint8Array, options: { append?: boolean } = {}): void {
+    const what = `${options.append ? 'append' : 'write'} ${path} (${bytes.length} bytes)`;
+    this.traced('info', what, () => {
+      const { volume, parent, name } = this.findParent(path);
+      volume.writeBytes(parent, name, bytes, options.append);
+    });
+  }
+
   /** Deletes a file or folder. A folder with contents needs `recursive`. */
   remove(path: string, options: { recursive?: boolean } = {}): void {
     this.traced('info', `delete ${path}${options.recursive ? ' (with contents)' : ''}`, () => {
@@ -142,7 +164,9 @@ export class FileSystem {
     const target = this.exists(to) ? this.stat(to) : undefined;
 
     if (source.type === 'file') {
-      this.writeFile(target?.type === 'dir' ? join(to, source.name) : to, this.readFile(from));
+      const destination = target?.type === 'dir' ? join(to, source.name) : to;
+      if (source.binary) this.writeBytes(destination, this.readBytes(from));
+      else this.writeFile(destination, this.readFile(from));
       return;
     }
 
@@ -201,7 +225,7 @@ export class FileSystem {
 
 function toStat(node: Inode): Stat {
   const { name, type, size, modified, protection } = node;
-  return { name, type, size, modified, protection };
+  return { name, type, size, modified, protection, ...(node.binary && { binary: true as const }) };
 }
 
 function join(dir: string, name: string): string {

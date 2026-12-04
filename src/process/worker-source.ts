@@ -66,6 +66,8 @@ const __bosMain = (() => {
   const fs = Object.freeze({
     readFile: (path) => call('fs.readFile', path),
     writeFile: (path, content, options) => call('fs.writeFile', path, content, Boolean(options && options.append)),
+    readBytes: (path) => call('fs.readBytes', path),
+    writeBytes: (path, content, options) => call('fs.writeBytes', path, content, Boolean(options && options.append)),
     readDir: (path) => call('fs.readDir', path === undefined ? '' : path),
     stat: (path) => call('fs.stat', path),
     exists: (path) => call('fs.exists', path),

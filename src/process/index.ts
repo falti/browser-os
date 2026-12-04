@@ -2,4 +2,5 @@ export { startProcess, type Process, type ProcessOptions, type Sandbox, type San
 export { GadgetError, MAX_GADGETS, parseContent, parseWindowSpec, type Gadget, type WindowEvent, type WindowSpec } from './gadgets';
 export { createSandbox } from './sandbox';
 export { createSyscalls, SYSCALL_NAMES, SyscallError, type ProcessEnv, type WindowHost } from './syscalls';
+export { buildWasmWorkerCode } from './wasm-source';
 export { buildWorkerCode, LINE_OFFSET, PROGRAM_GLOBALS, type ProgramConfig } from './worker-source';

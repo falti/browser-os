@@ -4,9 +4,13 @@ import type { Sandbox, SandboxFactory } from './process';
  * The page inside the sandbox frame. Its policy allows no connection of any kind and no code
  * but its own inline script and workers made from text it is given. It runs none of the
  * user's code itself: it starts the worker and passes messages between it and the OS.
+ *
+ * 'wasm-unsafe-eval' lets the worker compile WebAssembly, which .wasm programs need. It does
+ * not allow JavaScript's eval, and a module can reach nothing but the functions the worker
+ * hands it, so it is held by the same wall as a JavaScript program.
  */
 const RELAY_PAGE = `<!doctype html>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:">
 <script>
 let worker;
 addEventListener('message', (event) => {

@@ -1,4 +1,6 @@
 import { factoryReset } from '../boot';
+import { Compiler } from '../compiler';
+import { createCompilerWorker } from '../compiler/browser-worker';
 import { FsError, resolvePath, type FileSystem } from '../fs';
 import { createSandbox, startProcess } from '../process';
 import { STARTUP_SEQUENCE } from '../seed';
@@ -65,6 +67,8 @@ export function mountDesktop(
   /** The remembered window that is being opened again just now. */
   let reopening: SavedWindow | null = null;
   const windows = new WindowManager(area, () => remember(), log);
+  /** One for the whole desktop, so that every Shell finds the compiler loaded already. */
+  const compiler = new Compiler(fs, createCompilerWorker, { log });
   /** Where a window of this description goes: the place it had the last time, if any. */
   const placeOf = (win: SavedWindow) => ({ ...memory.rect(windowKey(win)), zoomed: reopening?.zoomed ?? false });
   const selection = new IconSelection();
@@ -97,6 +101,20 @@ export function mountDesktop(
         },
         exit: () => win?.close(),
         edit: (path) => openEditor(path),
+        // The compiler has the window as a program would: its messages show as they come
+        // and Ctrl+C stops it.
+        compile: (source, output) =>
+          view.runProgram((io) =>
+            compiler.start({
+              source,
+              output,
+              print: io.print,
+              onExit: (error) => {
+                io.exit(error);
+                update();
+              },
+            }),
+          ),
         runProgram: (path, source, args) =>
           view.runProgram((io) => {
             const programWindows = new ProgramWindows(openProgramWindow);
@@ -309,6 +327,8 @@ export function mountDesktop(
         path = resolvePath(path);
         if (fs.exists(path)) {
           path = fs.realPath(path);
+          // Shown as text and saved again, a binary file would be ruined.
+          if (fs.stat(path).binary) throw new FsError('not-text', baseName(path));
           text = fs.readFile(path);
         }
         for (const [win, editor] of editors) {

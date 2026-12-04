@@ -141,6 +141,19 @@ export class Shell {
     return true;
   }
 
+  /** Has the host start something that runs on, and marks the Shell as waiting for its end. */
+  private wait(command: string, start: () => void): void {
+    if (this.waiting) throw new ShellError(`${command}: A program is already running in this Shell`);
+    // Set first: it may be over before the host returns.
+    this.waiting = true;
+    try {
+      start();
+    } catch (e) {
+      this.waiting = false;
+      throw e;
+    }
+  }
+
   /** `depth` counts the scripts this line is nested in. */
   private runAt(line: string, depth: number): ShellResult {
     const lines: string[] = [];
@@ -180,16 +193,14 @@ export class Shell {
           return this.runLines(text.split('\n'), 0, depth + 1, ctx);
         },
         runProgram: (path, source, programArgs) => {
-          if (!this.host.runProgram) throw new ShellError('run: No window system');
-          if (this.waiting) throw new ShellError('run: A program is already running in this Shell');
-          // Set first: a program may be over before the host returns.
-          this.waiting = true;
-          try {
-            this.host.runProgram(path, source, programArgs);
-          } catch (e) {
-            this.waiting = false;
-            throw e;
-          }
+          const { runProgram } = this.host;
+          if (!runProgram) throw new ShellError('run: No window system');
+          this.wait('run', () => runProgram(path, source, programArgs));
+        },
+        compile: (source, output) => {
+          const { compile } = this.host;
+          if (!compile) throw new ShellError('compile: No window system');
+          this.wait('compile', () => compile(source, output));
         },
       };
       const ok = command.run(ctx, args) !== false;

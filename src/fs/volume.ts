@@ -1,4 +1,5 @@
 import { StorageFullError, type StorageBackend } from '../storage/backend';
+import { concatBytes, encodeText, fromBase64, lossyText, textOf, toBase64 } from './bytes';
 import { FsError } from './errors';
 
 /**
@@ -6,7 +7,7 @@ import { FsError } from './errors';
  *
  *   bos:fs:<volume>:meta     schema version, next id, bytes used
  *   bos:fs:<volume>:i:<id>   inode (name, type, size, ..., children for folders)
- *   bos:fs:<volume>:d:<id>   file contents
+ *   bos:fs:<volume>:d:<id>   file contents: the text, or base64 for a binary file
  *
  * Nothing is cached: every call reads the backend, so two tabs on the same
  * localStorage always see the same disk.
@@ -19,8 +20,10 @@ export interface Inode {
   type: NodeType;
   name: string;
   parent: number | null;
-  /** Bytes of content (UTF-8). Folders are 0. */
+  /** Bytes of content (text counts as UTF-8). Folders are 0. */
   size: number;
+  /** Files only: the contents are not text, and are stored as base64. */
+  binary?: true;
   /** Milliseconds since the epoch. */
   modified: number;
   /** AmigaDOS bits in the order "hsparwed"; a dash means the bit is off. */
@@ -46,8 +49,7 @@ const PROTECTION_PATTERN = /^[h-][s-][p-][a-][r-][w-][e-][d-]$/;
 const ROOT_ID = 1;
 const MAX_NAME_LENGTH = 107;
 
-const encoder = new TextEncoder();
-const byteLength = (s: string) => encoder.encode(s).length;
+const byteLength = (s: string) => encodeText(s).length;
 
 export class Volume {
   readonly capacity: number;
@@ -135,25 +137,58 @@ export class Volume {
     return dir;
   }
 
+  /** The contents as text. A binary file is shown as well as its bytes allow; see readBytes. */
   read(file: Inode): string {
+    const data = this.data(file);
+    return file.binary ? lossyText(fromBase64(data)) : data;
+  }
+
+  /** The contents as bytes: exactly those written for a binary file, UTF-8 for text. */
+  readBytes(file: Inode): Uint8Array {
+    const data = this.data(file);
+    return file.binary ? fromBase64(data) : encodeText(data);
+  }
+
+  private data(file: Inode): string {
     if (file.type !== 'file') throw new FsError('not-file', file.name);
     if (file.protection[4] !== 'r') throw new FsError('protected', file.name);
     return this.backend.get(this.dataKey(file.id)) ?? '';
   }
 
-  /** Creates the file, or replaces (or extends) its contents. */
+  /** Creates the file, or replaces (or extends) its contents, with text. */
   writeFile(parent: Inode, name: string, content: string, append = false): Inode {
+    const existing = this.writable(parent, name);
+    // Text added to a binary file is added to its bytes, or the file would be ruined.
+    if (append && existing?.binary) return this.writeBytes(parent, name, encodeText(content), true);
+    const data = append && existing ? this.read(existing) + content : content;
+    return this.store(parent, name, existing, data, byteLength(data), false);
+  }
+
+  /**
+   * Creates the file, or replaces (or extends) its contents, with bytes. Bytes that spell
+   * text make an ordinary text file; anything else makes a binary one.
+   */
+  writeBytes(parent: Inode, name: string, bytes: Uint8Array, append = false): Inode {
+    const existing = this.writable(parent, name);
+    const all = append && existing ? concatBytes(this.readBytes(existing), bytes) : bytes;
+    const text = textOf(all);
+    return this.store(parent, name, existing, text ?? toBase64(all), all.length, text === null);
+  }
+
+  /** The file called `name` in `parent` if there is one, after checking it may be written. */
+  private writable(parent: Inode, name: string): Inode | undefined {
     validateName(name);
-    const siblings = childrenOf(parent);
-    const existingId = siblings.get(name.toLowerCase());
+    const existingId = childrenOf(parent).get(name.toLowerCase());
     const existing = existingId === undefined ? undefined : this.getInode(existingId);
     if (existing) {
       if (existing.type !== 'file') throw new FsError('not-file', name);
       if (existing.protection[5] !== 'w') throw new FsError('protected', name);
     }
+    return existing;
+  }
 
-    const data = append && existing ? this.read(existing) + content : content;
-    const size = byteLength(data);
+  private store(parent: Inode, name: string, existing: Inode | undefined, data: string, size: number, binary: boolean): Inode {
+    const siblings = childrenOf(parent);
     const meta = this.getMeta();
     meta.used += size - (existing?.size ?? 0);
     if (meta.used > this.capacity) throw new FsError('disk-full', this.name);
@@ -169,6 +204,8 @@ export class Volume {
     };
     file.size = size;
     file.modified = this.now();
+    if (binary) file.binary = true;
+    else delete file.binary;
 
     // Data first: if the store is full, the old file is still intact.
     this.put(this.dataKey(file.id), data);

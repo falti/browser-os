@@ -43,6 +43,17 @@ export interface ProcessEnv {
   name?: string;
 }
 
+/**
+ * File contents as bytes. They come out of the sandbox as a copy, possibly made in another
+ * realm, so the test is by tag and not by `instanceof`, and what is used is a fresh copy.
+ */
+const bytes = (value: unknown, what: string): Uint8Array => {
+  if (!ArrayBuffer.isView(value) || Object.prototype.toString.call(value) !== '[object Uint8Array]') {
+    throw new SyscallError(`${what} must be a Uint8Array`);
+  }
+  return new Uint8Array(value as Uint8Array);
+};
+
 /** The most text one print call may carry; more is cut off. */
 const MAX_PRINT = 64 * 1024;
 
@@ -88,6 +99,8 @@ export function createSyscalls(env: ProcessEnv): (name: string, args: unknown[])
 
     'fs.readFile': (p) => fs.readFile(path(p)),
     'fs.writeFile': (p, content, append) => fs.writeFile(path(p), text(content, 'content'), { append: flag(append, 'append') }),
+    'fs.readBytes': (p) => fs.readBytes(path(p)),
+    'fs.writeBytes': (p, content, append) => fs.writeBytes(path(p), bytes(content, 'content'), { append: flag(append, 'append') }),
     'fs.readDir': (p = '') => fs.readDir(path(p)).map((stat) => ({ ...stat })),
     'fs.stat': (p) => ({ ...fs.stat(path(p)) }),
     'fs.exists': (p) => fs.exists(path(p)),
@@ -117,6 +130,8 @@ export const SYSCALL_NAMES = [
   'system',
   'fs.readFile',
   'fs.writeFile',
+  'fs.readBytes',
+  'fs.writeBytes',
   'fs.readDir',
   'fs.stat',
   'fs.exists',

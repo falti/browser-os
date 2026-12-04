@@ -1,11 +1,19 @@
-import { resolvePath, type FileSystem } from './fs';
+import { fromBase64, resolvePath, type FileSystem } from './fs';
+import { PROGRAMS } from './seed-programs.generated';
+import countSource from '../userland/programs/Count.ts?raw';
+import greetSource from '../userland/programs/Greet.wat?raw';
+import helloSource from '../userland/programs/Hello.ts?raw';
 import type { StorageBackend } from './storage/backend';
 
 /** The script every new Shell runs when it opens. */
 export const STARTUP_SEQUENCE = 'System:S/Startup-Sequence';
 
-/** What a new disk holds. A string is a file's contents; null makes a directory. */
-const SEED: Record<string, Record<string, string | null>> = {
+/**
+ * What a new disk holds. A string is a text file's contents, bytes a binary file's; null
+ * makes a directory. The WebAssembly programs are compiled from userland/programs, and their
+ * sources lie beside them, to be changed and compiled again with `compile`.
+ */
+const SEED: Record<string, Record<string, string | Uint8Array | null>> = {
   System: {
     Prefs: null,
     'S/Startup-Sequence': [
@@ -71,6 +79,11 @@ const SEED: Record<string, Record<string, string | null>> = {
       '}',
       '',
     ].join('\n'),
+    'Projects/Hello.ts': helloSource,
+    'Projects/Count.ts': countSource,
+    'Projects/Greet.wat': greetSource,
+    'Projects/Hello.wasm': fromBase64(PROGRAMS.Hello!),
+    'Projects/Count.wasm': fromBase64(PROGRAMS.Count!),
     Downloads: null,
     ReadMe: [
       'Welcome to Browser OS.',
@@ -87,6 +100,10 @@ const SEED: Record<string, Record<string, string | null>> = {
       '  delete Notes               delete it again',
       '  info                       show the disks and their free space',
       '  run Projects/Hello.js      run a JavaScript program (ed opens it)',
+      '  run Projects/Hello.wasm    run a WebAssembly program',
+      '  compile Projects/Hello.ts  compile its source again (ed opens it)',
+      '  assemble Projects/Greet.wat  make a program from WebAssembly text',
+      '  run Projects/Count.wasm ReadMe   count the lines, words and bytes of a file',
       '',
     ].join('\n'),
   },
@@ -107,7 +124,8 @@ export function seedVolumes(fs: FileSystem, backend: StorageBackend): void {
           fs.makeDir(full, { parents: true });
         } else {
           fs.makeDir(resolvePath('/', full), { parents: true }); // the file's directory
-          fs.writeFile(full, content);
+          if (typeof content === 'string') fs.writeFile(full, content);
+          else fs.writeBytes(full, content);
         }
       }
     }

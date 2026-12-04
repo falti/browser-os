@@ -141,6 +141,8 @@ describe('isProgram', () => {
   it('tells a program by its ending, in any case', () => {
     expect(isProgram('Hello.js')).toBe(true);
     expect(isProgram('HELLO.JS')).toBe(true);
+    expect(isProgram('Hello.wasm')).toBe(true);
+    expect(isProgram('.wasm')).toBe(false);
     expect(isProgram('Notes.txt')).toBe(false);
     expect(isProgram('Hello.js.txt')).toBe(false);
     expect(isProgram('js')).toBe(false);

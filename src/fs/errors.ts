@@ -3,6 +3,7 @@ export type FsErrorCode =
   | 'exists'
   | 'not-dir'
   | 'not-file'
+  | 'not-text'
   | 'dir-not-empty'
   | 'disk-full'
   | 'no-volume'
@@ -18,6 +19,7 @@ const TEXT: Record<FsErrorCode, string> = {
   exists: 'Object already exists',
   'not-dir': 'Object is not a directory',
   'not-file': 'Object is not a file',
+  'not-text': 'Object is not a text file',
   'dir-not-empty': 'Directory not empty',
   'disk-full': 'Disk full',
   'no-volume': 'Volume not mounted',

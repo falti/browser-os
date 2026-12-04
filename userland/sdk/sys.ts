@@ -1,0 +1,281 @@
+// The Browser OS system library for AssemblyScript programs.
+//
+// Paths are AmigaDOS paths ("Work:Notes", "Projects/Hello", "/" for the parent), relative to
+// the current directory. Functions that can fail return -1, false or null and record the
+// reason, which `lastError()` and `errorText()` report.
+
+import * as wasi from "./wasi";
+
+export const STDIN: i32 = 0;
+export const STDOUT: i32 = 1;
+export const STDERR: i32 = 2;
+
+/** Return code for a failed command, as in AmigaDOS. */
+export const RETURN_FAIL: i32 = 20;
+
+/** Open modes for `open`. */
+export const MODE_READ: i32 = 0;
+/** Create the file, or empty it when it exists. */
+export const MODE_WRITE: i32 = 1;
+/** Create the file when missing and write at its end. */
+export const MODE_APPEND: i32 = 2;
+
+const ERR_ISDIR: i32 = 31;
+/** The one preopened directory: the current directory of the Shell that ran the program. */
+const FD_CWD: i32 = 3;
+const OFLAG_CREAT: i32 = 1;
+const OFLAG_DIRECTORY: i32 = 2;
+const OFLAG_TRUNC: i32 = 8;
+const FDFLAG_APPEND: i32 = 1;
+const RIGHT_READ: u64 = 2;
+const RIGHT_WRITE: u64 = 64;
+const FILETYPE_DIRECTORY: u8 = 3;
+const DIRENT_SIZE: i32 = 24;
+
+const iov = memory.data(8);
+const slot = memory.data(8);
+const statBuffer = memory.data(64);
+const pollBuffer = memory.data(80);
+
+let error: i32 = 0;
+
+function check(errno: i32): bool {
+  error = errno;
+  return errno == 0;
+}
+
+/** The WASI error number of the most recent failed call. */
+export function lastError(): i32 {
+  return error;
+}
+
+/** A short description of an error number, in AmigaDOS wording. */
+export function errorText(errno: i32): string {
+  if (errno == 44) return "object not found";
+  if (errno == 20) return "object already exists";
+  if (errno == 55) return "directory not empty";
+  if (errno == 31 || errno == 54) return "object is not of required type";
+  if (errno == 2 || errno == 63) return "object is protected";
+  if (errno == 51) return "disk full";
+  if (errno == 28) return "invalid name";
+  if (errno == 58) return "action not known";
+  return "error " + errno.toString();
+}
+
+export function exit(code: i32): void {
+  wasi.proc_exit(code);
+}
+
+/** The command line; element 0 is the program name. */
+export function args(): string[] {
+  wasi.args_sizes_get(slot, slot + 4);
+  const count = load<u32>(slot);
+  const size = load<u32>(slot, 4);
+  const argv = heap.alloc(count * 4);
+  const buffer = heap.alloc(size);
+  wasi.args_get(argv, buffer);
+  const result = new Array<string>();
+  for (let i: u32 = 0; i < count; i++) {
+    const ptr = <usize>load<u32>(argv + i * 4);
+    result.push(String.UTF8.decodeUnsafe(ptr, buffer + size - ptr, true));
+  }
+  return result;
+}
+
+/** Write `length` bytes from memory. Returns false on failure. */
+export function writeBytes(fd: i32, ptr: usize, length: i32): bool {
+  let done: i32 = 0;
+  while (done < length) {
+    store<u32>(iov, <u32>(ptr + done));
+    store<u32>(iov, <u32>(length - done), 4);
+    if (!check(wasi.fd_write(fd, iov, 1, slot))) return false;
+    done += load<i32>(slot);
+  }
+  return true;
+}
+
+export function writeString(fd: i32, text: string): bool {
+  const bytes = String.UTF8.encode(text);
+  return writeBytes(fd, changetype<usize>(bytes), bytes.byteLength);
+}
+
+export function print(text: string): void {
+  writeString(STDOUT, text);
+}
+
+export function println(text: string): void {
+  writeString(STDOUT, text + "\n");
+}
+
+export function eprintln(text: string): void {
+  writeString(STDERR, text + "\n");
+}
+
+/** Open a file relative to the current directory. Returns its fd, or -1. */
+export function open(path: string, mode: i32): i32 {
+  let oflags: i32 = 0;
+  let fdFlags: i32 = 0;
+  let rights: u64 = RIGHT_READ;
+  if (mode == MODE_WRITE) {
+    oflags = OFLAG_CREAT | OFLAG_TRUNC;
+    rights = RIGHT_WRITE;
+  } else if (mode == MODE_APPEND) {
+    oflags = OFLAG_CREAT;
+    fdFlags = FDFLAG_APPEND;
+    rights = RIGHT_WRITE;
+  }
+  return openRaw(path, oflags, rights, fdFlags);
+}
+
+function openRaw(path: string, oflags: i32, rights: u64, fdFlags: i32): i32 {
+  const name = String.UTF8.encode(path);
+  const errno = wasi.path_open(
+    FD_CWD,
+    0,
+    changetype<usize>(name),
+    name.byteLength,
+    oflags,
+    rights,
+    rights,
+    fdFlags,
+    slot,
+  );
+  return check(errno) ? load<i32>(slot) : -1;
+}
+
+/** Read up to `length` bytes. Returns the count, 0 at end of file, or -1. */
+export function read(fd: i32, ptr: usize, length: i32): i32 {
+  store<u32>(iov, <u32>ptr);
+  store<u32>(iov, <u32>length, 4);
+  return check(wasi.fd_read(fd, iov, 1, slot)) ? load<i32>(slot) : -1;
+}
+
+/** Close a file. A file that was written is saved now; false means that failed. */
+export function close(fd: i32): bool {
+  return check(wasi.fd_close(fd));
+}
+
+/**
+ * Read one line from the command line, without its line end. Text printed before it
+ * without a line end is shown as the prompt.
+ */
+export function readLine(): string {
+  const chunk = memory.data(256);
+  let bytes = new Array<u8>();
+  for (;;) {
+    const count = read(STDIN, chunk, 256);
+    if (count <= 0) break;
+    let done = false;
+    for (let i = 0; i < count; i++) {
+      const byte = load<u8>(chunk + i);
+      if (byte == 10) {
+        done = true;
+        break;
+      }
+      bytes.push(byte);
+    }
+    if (done) break;
+  }
+  return String.UTF8.decodeUnsafe(bytes.dataStart, bytes.length);
+}
+
+export class Stat {
+  isDir: bool = false;
+  size: u64 = 0;
+}
+
+/** Look up a file or directory, or return null when it cannot be found. */
+export function stat(path: string): Stat | null {
+  const name = String.UTF8.encode(path);
+  const errno = wasi.path_filestat_get(
+    FD_CWD,
+    0,
+    changetype<usize>(name),
+    name.byteLength,
+    statBuffer,
+  );
+  if (!check(errno)) return null;
+  const result = new Stat();
+  result.isDir = load<u8>(statBuffer, 16) == FILETYPE_DIRECTORY;
+  result.size = load<u64>(statBuffer, 32);
+  return result;
+}
+
+export class DirEntry {
+  name: string = "";
+  isDir: bool = false;
+}
+
+/** List a directory ("" is the current one), or return null on failure. */
+export function readDir(path: string): DirEntry[] | null {
+  const fd = openRaw(path, OFLAG_DIRECTORY, RIGHT_READ, 0);
+  if (fd < 0) return null;
+
+  const entries = new Array<DirEntry>();
+  let size: i32 = 4096;
+  let buffer = heap.alloc(size);
+  let cookie: u64 = 0;
+  for (;;) {
+    if (!check(wasi.fd_readdir(fd, buffer, size, cookie, slot))) {
+      close(fd);
+      return null;
+    }
+    const used = load<i32>(slot);
+    let offset: i32 = 0;
+    let complete: i32 = 0;
+    while (offset + DIRENT_SIZE <= used) {
+      const record = buffer + offset;
+      const nameLength = load<i32>(record, 16);
+      if (offset + DIRENT_SIZE + nameLength > used) break;
+      const entry = new DirEntry();
+      entry.name = String.UTF8.decodeUnsafe(record + DIRENT_SIZE, nameLength);
+      entry.isDir = load<u8>(record, 20) == FILETYPE_DIRECTORY;
+      entries.push(entry);
+      cookie = load<u64>(record);
+      offset += DIRENT_SIZE + nameLength;
+      complete++;
+    }
+    if (used < size) break;
+    // A full buffer without one whole entry means a name longer than it.
+    if (complete == 0) {
+      size *= 2;
+      buffer = heap.realloc(buffer, size);
+    }
+  }
+  close(fd);
+  return entries;
+}
+
+export function makeDir(path: string): bool {
+  const name = String.UTF8.encode(path);
+  return check(wasi.path_create_directory(FD_CWD, changetype<usize>(name), name.byteLength));
+}
+
+/** Delete a file or an empty directory. */
+export function remove(path: string): bool {
+  const name = String.UTF8.encode(path);
+  const ptr = changetype<usize>(name);
+  let errno = wasi.path_unlink_file(FD_CWD, ptr, name.byteLength);
+  if (errno == ERR_ISDIR) errno = wasi.path_remove_directory(FD_CWD, ptr, name.byteLength);
+  return check(errno);
+}
+
+/** Block for the given number of milliseconds. */
+export function sleep(ms: i32): void {
+  memory.fill(pollBuffer, 0, 80);
+  store<u32>(pollBuffer, 1, 16); // monotonic clock
+  store<u64>(pollBuffer, <u64>ms * 1000000, 24);
+  wasi.poll_oneoff(pollBuffer, pollBuffer + 48, 1, slot);
+}
+
+/** The last component of a path: "Work:a/b" gives "b". */
+export function fileName(path: string): string {
+  const cut = max(path.lastIndexOf("/"), path.lastIndexOf(":"));
+  return path.substring(cut + 1);
+}
+
+/** Join a directory and a name with the right separator. */
+export function joinPath(dir: string, name: string): string {
+  if (dir == "" || dir.endsWith(":") || dir.endsWith("/")) return dir + name;
+  return dir + "/" + name;
+}
