@@ -242,3 +242,44 @@ describe('info, help, cls and mistakes', () => {
     expect(fs.exists('Work:big')).toBe(false);
   });
 });
+
+describe('execute', () => {
+  it('runs a script line by line, skipping comments and blank lines', () => {
+    fs.writeFile('Work:setup', '; make a place to work\nmakedir Demo\n\ncd Demo\necho hi >Notes\necho done\n');
+    expect(run('execute setup')).toBe('done');
+    expect(shell.cwd).toBe('Work:Demo');
+    expect(fs.readFile('Work:Demo/Notes')).toBe('hi\n');
+  });
+
+  it('stops at the first failing line and says which', () => {
+    fs.writeFile('Work:broken', 'echo one\ntype Missing\necho never');
+    expect(fail('execute broken')).toBe('one\nMissing: Object not found\nScript stopped at line 2');
+  });
+
+  it('can redirect the output of a whole script', () => {
+    fs.writeFile('Work:hello', 'echo a\necho b');
+    expect(run('execute hello >RAM:out')).toBe('');
+    expect(fs.readFile('RAM:out')).toBe('a\nb\n');
+  });
+
+  it('passes cls on to the window and keeps what follows', () => {
+    fs.writeFile('Work:fresh', 'echo before\ncls\necho after');
+    expect(shell.run('execute fresh')).toEqual({ output: 'after', ok: true, clear: true });
+  });
+
+  it('runs nested scripts but not without end', () => {
+    fs.writeFile('Work:outer', 'echo outer\nexecute inner');
+    fs.writeFile('Work:inner', 'echo inner');
+    expect(run('execute outer')).toBe('outer\ninner');
+
+    fs.writeFile('Work:loop', 'execute loop');
+    const output = fail('execute loop');
+    expect(output).toContain('Too many nested scripts');
+    expect(output.split('\n')).toHaveLength(9);
+  });
+
+  it('reports a missing script', () => {
+    expect(fail('execute Nothing')).toBe('Nothing: Object not found');
+    expect(fail('execute')).toBe('Required argument missing');
+  });
+});

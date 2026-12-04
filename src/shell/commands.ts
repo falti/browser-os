@@ -17,12 +17,15 @@ export interface CommandContext {
   print(text: string): void;
   /** Asks the window to clear its scrollback. */
   clear(): void;
+  /** Runs each line of `text` as a command and stops at the first that fails. False if one did. */
+  runScript(text: string): boolean;
 }
 
 export interface Command {
   usage: string;
   summary: string;
-  run(ctx: CommandContext, args: Token[]): void;
+  /** Throws FsError or ShellError to fail with a message; returns false if it already printed one. */
+  run(ctx: CommandContext, args: Token[]): boolean | void;
 }
 
 /** Removes every unquoted keyword in `words` (case-insensitive) and reports whether one was there. */
@@ -238,6 +241,15 @@ export const COMMANDS = new Map<string, Command>(
           const cells = [v.capacity, v.used, v.free].map((n) => formatSize(n).padStart(7));
           ctx.print(`${(v.name + ':').padEnd(9)} ${cells.join(' ')} ${String(full).padStart(3)}%`);
         }
+      },
+    },
+
+    execute: {
+      usage: 'execute <file>',
+      summary: 'Run the commands in a script file',
+      run(ctx, args) {
+        const [name] = expect(args, 1, 1) as [string];
+        return ctx.runScript(ctx.fs.readFile(resolvePath(name, ctx.cwd)));
       },
     },
 

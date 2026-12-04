@@ -1,4 +1,5 @@
 import type { FileSystem } from '../fs';
+import { STARTUP_SEQUENCE } from '../seed';
 import { Shell } from '../shell';
 import { createShellWindow } from './shell-window';
 
@@ -20,7 +21,7 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): Shell {
   };
 
   const shell = new Shell(fs, { cwd: 'Work:' });
-  const shellWindow = createShellWindow(shell, { onCommand: showFreeSpace });
+  const shellWindow = createShellWindow(shell, { onCommand: showFreeSpace, startup: STARTUP_SEQUENCE });
   area.append(shellWindow);
   showFreeSpace();
   shellWindow.querySelector('input')?.focus();

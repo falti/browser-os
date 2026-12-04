@@ -26,6 +26,8 @@ const TEMPLATE = `
 export interface ShellWindowOptions {
   /** Called after every command, e.g. to refresh a free-space display. */
   onCommand?: () => void;
+  /** A script to run when the window opens. Skipped if the file does not exist. */
+  startup?: string;
 }
 
 /** A window with a scrollback and a command line, driving one Shell. */
@@ -54,18 +56,22 @@ export function createShellWindow(shell: Shell, options: ShellWindowOptions = {}
     return el;
   };
 
-  const submit = () => {
-    const line = input.value;
-    append(span('shell__prompt', shell.prompt), span('shell__in', line));
-    history.add(line);
+  const run = (line: string) => {
     const result = shell.run(line);
     if (result.clear) log.replaceChildren();
     if (result.output) {
       const row = append(result.output);
       if (!result.ok) row.className = 'shell-window__error';
     }
-    input.value = '';
     prompt.textContent = shell.prompt;
+  };
+
+  const submit = () => {
+    const line = input.value;
+    append(span('shell__prompt', shell.prompt), span('shell__in', line));
+    history.add(line);
+    run(line);
+    input.value = '';
     screen.scrollTop = screen.scrollHeight;
     options.onCommand?.();
   };
@@ -85,7 +91,7 @@ export function createShellWindow(shell: Shell, options: ShellWindowOptions = {}
     if (getSelection()?.isCollapsed) input.focus();
   });
 
-  append('Browser OS Shell. Type "help" for a list of commands.');
   prompt.textContent = shell.prompt;
+  if (options.startup && shell.fs.exists(options.startup)) run(`execute "${options.startup}"`);
   return win;
 }

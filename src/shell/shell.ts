@@ -17,6 +17,8 @@ export interface ShellOptions {
   process?: number;
 }
 
+const MAX_SCRIPT_DEPTH = 8;
+
 interface Redirect {
   path: string;
   append: boolean;
@@ -43,6 +45,11 @@ export class Shell {
   }
 
   run(line: string): ShellResult {
+    return this.runAt(line, 0);
+  }
+
+  /** `depth` counts the scripts this line is nested in. */
+  private runAt(line: string, depth: number): ShellResult {
     const lines: string[] = [];
     let clear = false;
     const done = (ok: boolean): ShellResult => ({ output: lines.join('\n'), ok, clear });
@@ -71,15 +78,28 @@ export class Shell {
           lines.length = 0;
           clear = true;
         },
+        runScript: (text) => {
+          if (depth >= MAX_SCRIPT_DEPTH) throw new ShellError('Too many nested scripts');
+          for (const [i, scriptLine] of text.split('\n').entries()) {
+            const result = this.runAt(scriptLine, depth + 1);
+            if (result.clear) ctx.clear();
+            if (result.output) lines.push(result.output);
+            if (!result.ok) {
+              lines.push(`Script stopped at line ${i + 1}`);
+              return false;
+            }
+          }
+          return true;
+        },
       };
-      command.run(ctx, args);
+      const ok = command.run(ctx, args) !== false;
 
-      if (redirect) {
+      if (ok && redirect) {
         const text = lines.length ? lines.join('\n') + '\n' : '';
         lines.length = 0; // even if the write fails, the text was not meant for the window
         this.fs.writeFile(resolvePath(redirect.path, this.cwd), text, { append: redirect.append });
       }
-      return done(true);
+      return done(ok);
     } catch (e) {
       if (!(e instanceof FsError || e instanceof ShellError)) throw e;
       lines.push(e.message);
