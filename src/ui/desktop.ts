@@ -28,6 +28,7 @@ import {
 } from './drawer-model';
 import { createDrawerView, type DrawerView } from './drawer-view';
 import { createEditorView } from './editor';
+import { languageOf } from './highlight';
 import { createHexView } from './hex-view';
 import { createIcon, IconSelection, type IconTarget } from './icon';
 import { enableLasso, type LassoItem } from './lasso';
@@ -339,6 +340,8 @@ export function mountDesktop(
     changed(): boolean;
     /** Writes what the window shows to `path`. */
     store(path: string): void;
+    /** Told when the file has another path: after Save as, a move or a rename. */
+    moved?(path: string): void;
   }
   const editors = new Map<ManagedWindow, Editor>();
   const isChanged = (editor: Editor) => editor.changed();
@@ -402,11 +405,13 @@ export function mountDesktop(
       const view = createEditorView(saved, {
         onInput: () => win.setTitle(editorTitle(editor)),
         onSave: () => save(win),
+        language: path === null ? null : languageOf(path),
       });
       const editor: Editor = {
         kind: 'editor',
         view,
         path,
+        moved: (to) => view.setLanguage(languageOf(to)),
         changed: () => view.text !== saved,
         store: (to) => {
           const text = view.text;
@@ -446,6 +451,7 @@ export function mountDesktop(
   const write = (win: ManagedWindow, editor: Editor, path: string) => {
     editor.store(path);
     editor.path = fs.realPath(path);
+    editor.moved?.(editor.path);
     win.setTitle(editorTitle(editor));
   };
 
@@ -507,6 +513,7 @@ export function mountDesktop(
     for (const [win, editor] of editors) {
       if (editor.path === null) continue;
       editor.path = movedPath(editor.path, from, to);
+      editor.moved?.(editor.path);
       win.setTitle(editorTitle(editor));
     }
   };

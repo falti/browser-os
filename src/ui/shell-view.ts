@@ -121,6 +121,7 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
     if (program) {
       // The command line belongs to the program: Enter answers its question, Ctrl+C stops it.
       if (event.key === 'Enter' && answer) {
+        event.preventDefault();
         const line = input.value;
         append(span('shell__prompt', prompt.textContent ?? ''), span('shell__in', line));
         input.value = '';
@@ -135,6 +136,9 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
       return;
     }
     if (event.key === 'Enter') {
+      // The command may open a window that takes the keyboard ("ed"); without this the key
+      // would go on to it and add an empty line to its text.
+      event.preventDefault();
       const line = input.value;
       append(span('shell__prompt', shell.prompt), span('shell__in', line));
       history.add(line);

@@ -188,22 +188,95 @@ body {
 }
 
 /* Text editor */
-.editor {
+/* The text area, and behind it the same text in colours (see editor.ts). */
+.editor-view {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  background: var(--surface);
+}
+
+.editor,
+.editor-paint {
   margin: 0;
   padding: 8px 12px;
   border: 0;
   border-radius: 0;
-  background: var(--surface);
   color: var(--text);
   font: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  tab-size: 8;
   white-space: pre;
+}
+
+.editor {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  background: transparent;
   resize: none;
   caret-color: var(--accent);
 }
 
-/* The window's active title bar shows where the keyboard is. */
+.editor-paint {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.editor-paint[hidden] {
+  display: none;
+}
+
+.editor-paint code {
+  display: block;
+  width: max-content;
+  font: inherit;
+}
+
+/* The letters of the text area are not seen; the painted ones behind them are. */
+.editor--painted {
+  color: transparent;
+}
+
+.editor--painted::selection {
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: transparent;
+}
+
+/* Colours of their own: the system's four would leave strings and comments unreadable on white. */
+.syntax-comment {
+  color: #6a6a6a;
+}
+
+.syntax-string {
+  color: #9a4a00;
+}
+
+.syntax-keyword {
+  color: var(--primary);
+}
+
+.syntax-type {
+  color: #2a6a00;
+}
+
+.syntax-number {
+  color: #a0005a;
+}
+
+.syntax-name {
+  color: #6a3fa0;
+}
+
+.syntax-instruction {
+  color: #007070;
+}
+
 .editor:focus-visible {
   outline: none;
 }
