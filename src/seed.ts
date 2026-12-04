@@ -103,6 +103,7 @@ const SEED: Record<string, Record<string, string | Uint8Array | null>> = {
       '  run Projects/Hello.wasm    run a WebAssembly program',
       '  compile Projects/Hello.ts  compile its source again (ed opens it)',
       '  assemble Projects/Greet.wat  make a program from WebAssembly text',
+      '  hex Projects/Hello.wasm    look at the bytes of a program, and change them',
       '  run Projects/Count.wasm ReadMe   count the lines, words and bytes of a file',
       '',
     ].join('\n'),

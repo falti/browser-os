@@ -19,6 +19,8 @@ export interface ShellHost {
   exit?(): void;
   /** Opens the text editor on a file, given as an absolute path. The file need not exist yet. */
   edit?(path: string): void;
+  /** Opens the hex editor on `path` (absolute), which may be a file of any kind or not exist yet. */
+  hex?(path: string): void;
   /**
    * Starts a program in this Shell's window. `path` is absolute, `source` the text of a
    * JavaScript program or the bytes of a WebAssembly one, `args` the words after its name.
@@ -353,6 +355,18 @@ export const COMMANDS = new Map<string, Command>(
         // A file that is not text can only be a WebAssembly module; the sandbox finds out.
         const source = ctx.fs.stat(path).binary ? ctx.fs.readBytes(path) : ctx.fs.readFile(path);
         ctx.runProgram(path, source, rest);
+      },
+    },
+
+    hex: {
+      usage: 'hex <file>',
+      summary: 'Edit the bytes of any file in a window',
+      run(ctx, args) {
+        const [name] = expect(args, 1, 1);
+        if (!ctx.host.hex) throw new ShellError('hex: No window system');
+        const path = resolvePath(name!, ctx.cwd);
+        if (ctx.fs.exists(path) && ctx.fs.stat(path).type === 'dir') throw new FsError('not-file', name);
+        ctx.host.hex(path);
       },
     },
 

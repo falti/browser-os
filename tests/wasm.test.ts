@@ -119,8 +119,16 @@ describe('the Shell', () => {
   it('does not open a binary file in the editor', () => {
     fs.writeBytes('RAM:Box/Hello.wasm', hello);
     const edited: string[] = [];
-    const shell = new Shell(fs, { cwd: 'RAM:Box', host: { edit: (path) => edited.push(path) } });
+    const bytes: string[] = [];
+    const shell = new Shell(fs, { cwd: 'RAM:Box', host: { edit: (path) => edited.push(path), hex: (path) => bytes.push(path) } });
     expect(shell.run('ed Hello.wasm')).toMatchObject({ ok: false, output: 'Hello.wasm: Object is not a text file' });
+    // The hex editor takes a file of any kind, and one that is yet to be.
+    expect(shell.run('hex Hello.wasm').ok).toBe(true);
+    expect(shell.run('hex Notes').ok).toBe(true);
+    expect(shell.run('hex New.bin').ok).toBe(true);
+    expect(shell.run('hex RAM:Box')).toMatchObject({ ok: false, output: 'RAM:Box: Object is not a file' });
+    expect(new Shell(fs).run('hex RAM:Box/Notes')).toMatchObject({ ok: false, output: 'hex: No window system' });
+    expect(bytes).toEqual(['RAM:Box/Hello.wasm', 'RAM:Box/Notes', 'RAM:Box/New.bin']);
     expect(shell.run('ed Notes').ok).toBe(true);
     expect(edited).toEqual(['RAM:Box/Notes']);
   });

@@ -3,7 +3,7 @@ import type { Rect } from './window-stack';
 
 /** A window that can be opened again after a reload. */
 export interface SavedWindow {
-  kind: 'shell' | 'drawer' | 'trash' | 'about' | 'editor' | 'syslog';
+  kind: 'shell' | 'drawer' | 'trash' | 'about' | 'editor' | 'hex' | 'syslog';
   /** The drawer shown, the file edited, or a Shell's current directory. */
   path?: string;
   /** A Shell's process number. */
@@ -18,7 +18,7 @@ export interface SavedWindow {
  */
 export function windowKey(win: SavedWindow): string {
   if (win.kind === 'shell') return `shell:${win.process ?? 1}`;
-  if (win.kind === 'drawer' || win.kind === 'editor') return `${win.kind}:${(win.path ?? '').toLowerCase()}`;
+  if (win.kind === 'drawer' || win.kind === 'editor' || win.kind === 'hex') return `${win.kind}:${(win.path ?? '').toLowerCase()}`;
   return win.kind;
 }
 
@@ -39,7 +39,7 @@ const isRect = (value: unknown): value is Rect =>
   value !== null &&
   (['x', 'y', 'width', 'height'] as const).every((k) => Number.isFinite((value as Record<string, unknown>)[k]));
 
-const KINDS: SavedWindow['kind'][] = ['shell', 'drawer', 'trash', 'about', 'editor', 'syslog'];
+const KINDS: SavedWindow['kind'][] = ['shell', 'drawer', 'trash', 'about', 'editor', 'hex', 'syslog'];
 
 /**
  * Remembers across reloads where each window was and which windows were open. Kept in one

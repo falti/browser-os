@@ -208,6 +208,113 @@ body {
   outline: none;
 }
 
+/* Hex editor */
+.hex-view {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.hex-rows {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  cursor: text;
+}
+
+.hex-rows:focus-visible {
+  outline: none;
+}
+
+.hex-sheet {
+  position: relative;
+  min-width: max-content;
+}
+
+/* The height is ROW_HEIGHT in hex-view.ts. */
+.hex-row {
+  position: absolute;
+  left: 0;
+  display: flex;
+  gap: 2ch;
+  height: 20px;
+  padding: 0 12px;
+  line-height: 20px;
+  white-space: pre;
+}
+
+.hex-offset {
+  color: var(--primary);
+}
+
+.hex-numbers {
+  display: flex;
+  gap: 1ch;
+}
+
+/* A wider gap in the middle of the row, between the eighth byte and the ninth. */
+.hex-byte:nth-child(9) {
+  margin-left: 1ch;
+}
+
+.hex-numbers {
+  width: 48ch;
+}
+
+.hex-chars {
+  display: flex;
+}
+
+.hex-char {
+  width: 1ch;
+}
+
+/* The cursor shows in both halves; the half that takes the typing has the stronger colour. */
+.hex-cursor {
+  background: var(--surface-2);
+}
+
+.hex-rows:focus .hex-cursor--active {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.hex-cursor--active {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.hex-rows:focus .hex-cursor--half {
+  background: linear-gradient(to right, var(--surface-2) 50%, var(--accent) 50%);
+}
+
+.hex-bar {
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px;
+  background: var(--surface-2);
+  border-top: 2px solid var(--text);
+}
+
+.hex-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hex-insert {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Requester */
 .requester-view {
   flex: 1;

@@ -9,6 +9,7 @@ describe('windowKey', () => {
     expect(windowKey({ kind: 'shell', process: 3, path: 'Work:' })).toBe('shell:3');
     expect(windowKey({ kind: 'drawer', path: 'Work:Projects' })).toBe('drawer:work:projects');
     expect(windowKey({ kind: 'editor', path: 'Work:Projects' })).toBe('editor:work:projects');
+    expect(windowKey({ kind: 'hex', path: 'Work:Projects/Hello.wasm' })).toBe('hex:work:projects/hello.wasm');
     expect(windowKey({ kind: 'trash' })).toBe('trash');
     expect(windowKey({ kind: 'about' })).toBe('about');
   });

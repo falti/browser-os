@@ -30,3 +30,5 @@ There is an assembler too, for WebAssembly's own text format (WAT). `Projects/Gr
 assemble Projects/Greet.wat
 run Projects/Greet.wasm
 ```
+
+And a hex editor for the bytes of any file: `hex Projects/Greet.wasm`, or Edit Bytes in the Icons menu. A file that is not text opens in it by double click. Typing overwrites, in hexadecimal on the left and as characters on the right; the Insert checkbox makes it insert, and Ctrl+S or Cmd+S saves.

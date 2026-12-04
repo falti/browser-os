@@ -24,7 +24,8 @@ import {
   type DrawerEntry,
 } from './drawer-model';
 import { createDrawerView, type DrawerView } from './drawer-view';
-import { createEditorView, type EditorView } from './editor';
+import { createEditorView } from './editor';
+import { createHexView } from './hex-view';
 import { createIcon, IconSelection, type IconTarget } from './icon';
 import { enableLasso, type LassoItem } from './lasso';
 import { createLogView } from './log-view';
@@ -101,6 +102,7 @@ export function mountDesktop(
         },
         exit: () => win?.close(),
         edit: (path) => openEditor(path),
+        hex: (path) => openHexEditor(path),
         // The compiler has the window as a program would: its messages show as they come
         // and Ctrl+C stops it.
         compile: (source, output) =>
@@ -303,77 +305,121 @@ export function mountDesktop(
       drawers.set(win, view);
     });
 
-  /** A text in an editor window. */
+  /** A file in an editor window: a text, or with the hex editor the bytes of any file. */
   interface Editor {
-    view: EditorView;
-    /** Where the text is kept, or null for one that was never saved. */
+    kind: 'editor' | 'hex';
+    view: { element: HTMLElement; focus(): void };
+    /** Where the file is kept, or null for a text that was never saved. */
     path: string | null;
-    /** The text as it was last read from or written to the disk. */
-    saved: string;
+    /** True when what the window shows is not what the disk holds. */
+    changed(): boolean;
+    /** Writes what the window shows to `path`. */
+    store(path: string): void;
   }
   const editors = new Map<ManagedWindow, Editor>();
-  const isChanged = (editor: Editor) => editor.view.text !== editor.saved;
+  const isChanged = (editor: Editor) => editor.changed();
   const editorName = (editor: Editor) => (editor.path ? baseName(editor.path) : 'Unnamed');
   const editorTitle = (editor: Editor) => editorName(editor) + (isChanged(editor) ? ' *' : '');
 
+  /** Brings the window that has `path` open to the front. A file has one window, text or hex. */
+  const showOpen = (path: string): boolean => {
+    for (const [win, editor] of editors) {
+      if (editor.path && samePath(editor.path, path)) {
+        win.activate();
+        return true;
+      }
+    }
+    return false;
+  };
+
+  /** Puts an editor in a window of its own, which asks before it closes with changes. */
+  const openEditorWindow = (editor: Editor, size: { width: number; height: number }) => {
+    const { kind, path } = editor;
+    const win: ManagedWindow = windows.open({
+      title: editorTitle(editor),
+      content: editor.view.element,
+      ...size,
+      ...(path !== null ? placeOf({ kind, path }) : {}),
+      onFocus: editor.view.focus,
+      canClose: () => {
+        if (!isChanged(editor)) return true;
+        ask('Close', {
+          text: `"${editorName(editor)}" has changes that are not saved. Close it anyway?`,
+          ok: 'Discard',
+          cancel: 'Cancel',
+          onOk: () => win.close(),
+        });
+        return false;
+      },
+      onClose: () => editors.delete(win),
+    });
+    editors.set(win, editor);
+    return win;
+  };
+
   /**
    * Opens the editor: on a file, on a path where a file is to be (it appears with the first
-   * save), or with null on a new text without a name. A file that is open comes to the front.
+   * save), or with null on a new text without a name. A file that is open comes to the front,
+   * and one that is not text opens in the hex editor.
    */
   const openEditor = (path: string | null) =>
     attempt(() => {
-      let text = '';
+      let saved = '';
       if (path !== null) {
         path = resolvePath(path);
         if (fs.exists(path)) {
           path = fs.realPath(path);
+          if (showOpen(path)) return;
           // Shown as text and saved again, a binary file would be ruined.
-          if (fs.stat(path).binary) throw new FsError('not-text', baseName(path));
-          text = fs.readFile(path);
-        }
-        for (const [win, editor] of editors) {
-          if (editor.path && samePath(editor.path, path)) {
-            win.activate();
-            return;
-          }
-        }
+          if (fs.stat(path).binary) return openHexEditor(path);
+          saved = fs.readFile(path);
+        } else if (showOpen(path)) return;
       }
-      const editor: Editor = {
-        path,
-        saved: text,
-        view: createEditorView(text, {
-          onInput: () => win.setTitle(editorTitle(editor)),
-          onSave: () => save(win),
-        }),
-      };
-      const win: ManagedWindow = windows.open({
-        title: editorTitle(editor),
-        content: editor.view.element,
-        width: 560,
-        height: 360,
-        ...(path !== null ? placeOf({ kind: 'editor', path }) : {}),
-        onFocus: editor.view.focus,
-        canClose: () => {
-          if (!isChanged(editor)) return true;
-          ask('Close', {
-            text: `"${editorName(editor)}" has changes that are not saved. Close it anyway?`,
-            ok: 'Discard',
-            cancel: 'Cancel',
-            onOk: () => win.close(),
-          });
-          return false;
-        },
-        onClose: () => editors.delete(win),
+      const view = createEditorView(saved, {
+        onInput: () => win.setTitle(editorTitle(editor)),
+        onSave: () => save(win),
       });
-      editors.set(win, editor);
+      const editor: Editor = {
+        kind: 'editor',
+        view,
+        path,
+        changed: () => view.text !== saved,
+        store: (to) => {
+          const text = view.text;
+          fs.writeFile(to, text);
+          saved = text;
+        },
+      };
+      const win = openEditorWindow(editor, { width: 560, height: 360 });
     });
 
-  /** Writes the editor's text to `path` and makes that the editor's file. */
+  /** Opens the hex editor on a file of any kind, or on a path where a file is to be. */
+  const openHexEditor = (path: string) =>
+    attempt(() => {
+      path = resolvePath(path);
+      if (fs.exists(path)) path = fs.realPath(path);
+      if (showOpen(path)) return;
+      const view = createHexView(fs.exists(path) ? fs.readBytes(path) : new Uint8Array(), {
+        onInput: () => win.setTitle(editorTitle(editor)),
+        onSave: () => save(win),
+      });
+      const editor: Editor = {
+        kind: 'hex',
+        view,
+        path,
+        changed: () => view.changed,
+        store: (to) => {
+          fs.writeBytes(to, view.bytes);
+          view.markSaved();
+        },
+      };
+      const win = openEditorWindow(editor, { width: 740, height: 360 });
+    });
+
+  /** Writes what the editor shows to `path` and makes that the editor's file. */
   const write = (win: ManagedWindow, editor: Editor, path: string) => {
-    const text = editor.view.text;
-    fs.writeFile(path, text);
+    editor.store(path);
     editor.path = fs.realPath(path);
-    editor.saved = text;
     win.setTitle(editorTitle(editor));
   };
 
@@ -686,6 +732,15 @@ export function mountDesktop(
             for (const file of selectedFiles()) openEditor(file.path);
           },
         },
+        {
+          // The bytes of any file, also of a text.
+          label: 'Edit Bytes',
+          shortcut: 'H',
+          enabled: () => selectedFiles().length > 0,
+          run: () => {
+            for (const file of selectedFiles()) openHexEditor(file.path);
+          },
+        },
         { label: 'Copy', shortcut: 'C', enabled: () => selectedForCopy().length > 0, run: copySelected },
         { label: 'Rename...', shortcut: 'R', enabled: () => selectedEntry() !== null, run: renameSelected },
         {
@@ -736,7 +791,7 @@ export function mountDesktop(
     const drawer = drawers.get(win);
     if (drawer) return { kind: 'drawer', path: drawer.path };
     const editor = editors.get(win);
-    if (editor) return editor.path !== null ? { kind: 'editor', path: editor.path } : null;
+    if (editor) return editor.path !== null ? { kind: editor.kind, path: editor.path } : null;
     if (trash?.win === win) return { kind: 'trash' };
     if (about?.win === win) return { kind: 'about' };
     if (syslog === win) return { kind: 'syslog' };
@@ -763,7 +818,9 @@ export function mountDesktop(
     else if (kind === 'syslog') openSysLog();
     else if (path === undefined || !fs.exists(path)) return;
     else if (kind === 'drawer') openDrawer(path);
-    else if (fs.stat(path).type === 'file') openEditor(path);
+    else if (fs.stat(path).type !== 'file') return;
+    else if (kind === 'hex') openHexEditor(path);
+    else openEditor(path);
   };
   // Another tab changed the disks.
   window.addEventListener('storage', (event) => {
