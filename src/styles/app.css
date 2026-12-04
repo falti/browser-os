@@ -293,3 +293,10 @@ body {
 .wb-icon {
   user-select: none;
 }
+
+/* The clock at the right end of the screen title bar. */
+.screenbar__clock {
+  flex: none;
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}

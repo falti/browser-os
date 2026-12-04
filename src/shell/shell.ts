@@ -17,6 +17,8 @@ export interface ShellOptions {
   process?: number;
   /** What the window around this Shell can do for it (newshell, endshell). */
   host?: ShellHost;
+  /** The system clock, in milliseconds since 1970. Defaults to the real one. */
+  now?: () => number;
 }
 
 const MAX_SCRIPT_DEPTH = 8;
@@ -34,6 +36,7 @@ export class Shell {
   cwd: string;
   private readonly process: number;
   private readonly host: ShellHost;
+  private readonly now: () => number;
 
   constructor(
     readonly fs: FileSystem,
@@ -42,6 +45,7 @@ export class Shell {
     this.cwd = fs.realPath(options.cwd ?? `${fs.volumes()[0]?.name ?? ''}:`);
     this.process = options.process ?? 1;
     this.host = options.host ?? {};
+    this.now = options.now ?? Date.now;
   }
 
   get prompt(): string {
@@ -72,6 +76,7 @@ export class Shell {
       const ctx: CommandContext = {
         fs: this.fs,
         host: this.host,
+        now: this.now,
         get cwd() {
           return shell.cwd;
         },

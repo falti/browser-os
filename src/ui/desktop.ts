@@ -1,6 +1,6 @@
 import { FsError, resolvePath, type FileSystem } from '../fs';
 import { STARTUP_SEQUENCE } from '../seed';
-import { Shell, ShellError } from '../shell';
+import { formatDate, Shell, ShellError } from '../shell';
 import { createAboutView, type AboutView } from './about';
 import { diskSummary } from './disk-usage';
 import {
@@ -525,6 +525,19 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
   const menuBar = mountMenuBar(root, root.querySelector<HTMLElement>('.screenbar')!, menus, {
     onClose: () => windows.focusActive(),
   });
+
+  // The system date and time, at the right end of the title bar; it stays while the menus show.
+  const clock = document.createElement('time');
+  clock.className = 'screenbar__clock';
+  root.querySelector('.screenbar')!.append(clock);
+  const tick = () => {
+    const now = Date.now();
+    clock.dateTime = new Date(now).toISOString();
+    clock.textContent = formatDate(now);
+    // Wake again just after the next full second, so the display never lags or skips.
+    setTimeout(tick, 1000 - (now % 1000) + 5);
+  };
+  tick();
 
   /** Brings the screen in line with the disks: the figures in the title bar and the About window, and every open drawer window. */
   function update(): void {

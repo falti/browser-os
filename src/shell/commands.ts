@@ -1,4 +1,5 @@
 import { FsError, isInside, resolvePath, type FileSystem } from '../fs';
+import { formatDate, formatDateWithDay } from './date';
 import type { Token } from './tokenize';
 
 /** A failure the user caused: shown as text, never a crash. */
@@ -29,6 +30,8 @@ export interface CommandContext {
   clear(): void;
   /** What the surrounding window system offers; empty when there is none. */
   host: ShellHost;
+  /** The system time, in milliseconds since 1970. */
+  now(): number;
   /** Runs each line of `text` as a command and stops at the first that fails. False if one did. */
   runScript(text: string): boolean;
 }
@@ -70,16 +73,6 @@ function expect(args: Token[], min: number, max = Infinity): string[] {
   if (args.length < min) throw new ShellError('Required argument missing');
   if (args.length > max) throw new ShellError('Too many arguments');
   return args.map((a) => a.text);
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const two = (n: number) => String(n).padStart(2, '0');
-
-/** "04-Dec-26 10:02:11", in local time. */
-function formatDate(ms: number): string {
-  const d = new Date(ms);
-  const date = `${two(d.getDate())}-${MONTHS[d.getMonth()]}-${two(d.getFullYear() % 100)}`;
-  return `${date} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
 
 /** "512K" below one megabyte, "2.0M" from there on. */
@@ -253,6 +246,15 @@ export const COMMANDS = new Map<string, Command>(
           const cells = [v.capacity, v.used, v.free].map((n) => formatSize(n).padStart(7));
           ctx.print(`${(v.name + ':').padEnd(9)} ${cells.join(' ')} ${String(full).padStart(3)}%`);
         }
+      },
+    },
+
+    date: {
+      usage: 'date',
+      summary: 'Show the day, date and time',
+      run(ctx, args) {
+        expect(args, 0, 0);
+        ctx.print(formatDateWithDay(ctx.now()));
       },
     },
 

@@ -328,3 +328,15 @@ describe('ed', () => {
     expect(fail('ed')).toBe('Required argument missing');
   });
 });
+
+describe('date', () => {
+  it('prints the day, date and time of the system clock', () => {
+    shell = new Shell(fs, { now: () => Date.UTC(2026, 11, 4, 10, 2, 11) });
+    expect(run('date')).toBe('Friday 04-Dec-26 10:02:11');
+    expect(fail('date tomorrow')).toBe('Too many arguments');
+  });
+
+  it('uses the real clock unless told otherwise', () => {
+    expect(run('date')).toMatch(/^\w+day \d\d-\w{3}-\d\d \d\d:\d\d:\d\d$/);
+  });
+});
