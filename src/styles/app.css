@@ -17,8 +17,39 @@ body {
   box-sizing: border-box;
 }
 
+/* The design system gives some of these a display value, which would beat the attribute. */
+[hidden] {
+  display: none !important;
+}
+
+/* Screen title bar and menus. They sit above every window. */
+.screenbar {
+  position: relative;
+  z-index: 1;
+}
+
+.screenbar__title {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+/* The item under the pointer or reached with the arrow keys has the focus. */
+.menu-box__item:focus {
+  outline: none;
+}
+
+.menu-box__item:not([aria-disabled='true']):focus {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
 .desktop__area {
   position: relative;
+  z-index: 0; /* keeps the windows' z-indexes among themselves */
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -90,4 +121,55 @@ body {
 
 .shell-view__error {
   font-weight: 700;
+}
+
+/* About window */
+.about {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 24px;
+  overflow: auto;
+}
+
+.about p {
+  margin: 0;
+}
+
+.about__title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.about__name {
+  font-size: 2rem;
+  line-height: 1.2;
+  font-weight: 700;
+}
+
+.about__disks {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.about__disks th,
+.about__disks td {
+  padding: 0 24px 0 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+.about__disks th {
+  border-bottom: 2px solid var(--text);
+}
+
+.about__actions {
+  margin-top: auto;
+}
+
+.about__actions .btn {
+  min-width: 88px;
 }

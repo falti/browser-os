@@ -53,12 +53,13 @@ const TEMPLATE = `
  */
 export class WindowManager {
   private readonly stack = new WindowStack<Win>();
+  private active: Win | null = null;
 
   constructor(private readonly area: HTMLElement) {
     new ResizeObserver(() => this.refit()).observe(area);
     // A click on the bare desktop leaves no window active.
     area.addEventListener('pointerdown', (event) => {
-      if (event.target === area) this.setActive(null);
+      if (event.button === 0 && event.target === area) this.setActive(null);
     });
   }
 
@@ -100,6 +101,7 @@ export class WindowManager {
     element.addEventListener(
       'pointerdown',
       (event) => {
+        if (event.button !== 0) return; // the right button belongs to the menus
         if (!(event.target as Element).closest('[data-action="depth"]')) this.raise(win);
       },
       true,
@@ -134,6 +136,46 @@ export class WindowManager {
     return { element, close: () => this.close(win), activate: () => this.activate(win) };
   }
 
+  /** How many windows are open. */
+  get count(): number {
+    return this.stack.size;
+  }
+
+  /** False when there is no window, or the bare desktop was clicked last. */
+  get hasActive(): boolean {
+    return this.active !== null;
+  }
+
+  // What the Window menu does, each to the active window.
+  closeActive(): void {
+    if (this.active) this.close(this.active);
+  }
+
+  zoomActive(): void {
+    if (this.active) this.zoom(this.active);
+  }
+
+  changeActiveDepth(): void {
+    if (this.active) this.changeDepth(this.active);
+  }
+
+  /** Gives the keyboard focus back to the active window, e.g. after a menu closed. */
+  focusActive(): void {
+    this.active?.options.onFocus?.();
+  }
+
+  /** Lines all windows up in a cascade from the top left, back to front, keeping their sizes. */
+  cleanUp(): void {
+    this.stack.order().forEach((win, i) => {
+      win.restore = null;
+      this.place(
+        win,
+        fitRect({ ...win.rect, x: 48 + i * CASCADE, y: 32 + i * CASCADE }, this.areaSize, MIN_SIZE),
+      );
+    });
+    this.focusActive();
+  }
+
   private get areaSize(): Size {
     return { width: this.area.clientWidth, height: this.area.clientHeight };
   }
@@ -155,6 +197,7 @@ export class WindowManager {
   }
 
   private setActive(active: Win | null): void {
+    this.active = active;
     for (const win of this.stack.order()) {
       win.element.classList.toggle('window--active', win === active);
     }
