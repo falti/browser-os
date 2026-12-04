@@ -31,4 +31,4 @@ assemble Projects/Greet.wat
 run Projects/Greet.wasm
 ```
 
-And a hex editor for the bytes of any file: `hex Projects/Greet.wasm`, or Edit Bytes in the Icons menu. A file that is not text opens in it by double click. Typing overwrites, in hexadecimal on the left and as characters on the right; the Insert checkbox makes it insert, and Ctrl+S or Cmd+S saves.
+And a hex editor for the bytes of any file: `hex Projects/Greet.wasm`, or Edit Bytes in the Icons menu. A file that is not text opens in it by double click. Typing overwrites, in hexadecimal on the left and as characters on the right; the Insert checkbox makes it insert, and Ctrl+S or Cmd+S saves. When the file is a WebAssembly program, a listing below the bytes shows what they mean, down to each instruction (`local.get 0`, `i32.add`, `call 3  ;; fd_write`): move through the bytes and the listing follows, choose a line and the cursor jumps to its bytes, change a byte and the listing is read again.

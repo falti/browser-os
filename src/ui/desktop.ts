@@ -7,6 +7,7 @@ import { STARTUP_SEQUENCE } from '../seed';
 import { MemoryBackend, type StorageBackend } from '../storage/backend';
 import { SysLog } from '../syslog';
 import { formatDate, quote, Shell, ShellError } from '../shell';
+import { isWasm } from '../wasm/listing';
 import { createAboutView, type AboutView } from './about';
 import { diskSummary } from './disk-usage';
 import {
@@ -399,7 +400,8 @@ export function mountDesktop(
       path = resolvePath(path);
       if (fs.exists(path)) path = fs.realPath(path);
       if (showOpen(path)) return;
-      const view = createHexView(fs.exists(path) ? fs.readBytes(path) : new Uint8Array(), {
+      const bytes = fs.exists(path) ? fs.readBytes(path) : new Uint8Array();
+      const view = createHexView(bytes, {
         onInput: () => win.setTitle(editorTitle(editor)),
         onSave: () => save(win),
       });
@@ -413,7 +415,8 @@ export function mountDesktop(
           view.markSaved();
         },
       };
-      const win = openEditorWindow(editor, { width: 740, height: 360 });
+      // A program gets room for its listing below the bytes.
+      const win = openEditorWindow(editor, { width: 740, height: isWasm(bytes) ? 560 : 360 });
     });
 
   /** Writes what the editor shows to `path` and makes that the editor's file. */
