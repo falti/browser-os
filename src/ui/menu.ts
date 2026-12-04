@@ -1,5 +1,6 @@
 export interface MenuItem {
-  label: string;
+  /** A function is asked each time the menu opens, for an item that names a state ("Sound Off"). */
+  label: string | (() => string);
   /** One letter, pressed together with Alt (Option on a Mac); it stands in for the Amiga key. */
   shortcut?: string;
   /** Asked each time the menu opens or the shortcut is pressed. Defaults to enabled. */
@@ -96,7 +97,7 @@ export function mountMenuBar(root: HTMLElement, bar: HTMLElement, menus: Menu[],
         element.className = 'menu-box__item';
         element.setAttribute('role', 'menuitem');
         element.tabIndex = -1;
-        element.append(item.label);
+        element.append(typeof item.label === 'string' ? item.label : item.label());
         if (item.shortcut) {
           const key = document.createElement('span');
           key.className = 'menu-box__key';
@@ -138,6 +139,8 @@ export function mountMenuBar(root: HTMLElement, bar: HTMLElement, menus: Menu[],
       if (!open) return;
       for (const { element, item } of entry.items) {
         element.setAttribute('aria-disabled', String(!(item.enabled?.() ?? true)));
+        // The label is the first thing in the item; the shortcut behind it stays.
+        if (typeof item.label === 'function') element.firstChild!.textContent = item.label();
       }
     });
     if (index >= 0 && held) openedWhileHeld = true;

@@ -3,6 +3,8 @@ import { PROGRAMS } from './seed-programs.generated';
 import countSource from '../userland/programs/Count.ts?raw';
 import greetSource from '../userland/programs/Greet.wat?raw';
 import helloSource from '../userland/programs/Hello.ts?raw';
+import jingleSource from '../userland/programs/Jingle.tune?raw';
+import tuneSource from '../userland/programs/Tune.js?raw';
 import type { StorageBackend } from './storage/backend';
 
 /** The script every new Shell runs when it opens. */
@@ -39,6 +41,7 @@ const SEED: Record<string, Record<string, string | Uint8Array | null>> = {
       '//   await system(line)          run a Shell command: { output, ok }',
       '//   args, cwd, exit()',
       '//   await openWindow(...)       a window of its own; see Counter.js',
+      "//   await sound.play('C4 E4')   sound; see Tune.js",
       '',
       "const name = args[0] || (await input('What is your name? '));",
       'print(`Hello, ${name}!`);',
@@ -79,6 +82,8 @@ const SEED: Record<string, Record<string, string | Uint8Array | null>> = {
       '}',
       '',
     ].join('\n'),
+    'Projects/Tune.js': tuneSource,
+    'Projects/Jingle.tune': jingleSource,
     'Projects/Hello.ts': helloSource,
     'Projects/Count.ts': countSource,
     'Projects/Greet.wat': greetSource,
@@ -105,6 +110,8 @@ const SEED: Record<string, Record<string, string | Uint8Array | null>> = {
       '  assemble Projects/Greet.wat  make a program from WebAssembly text',
       '  hex Projects/Hello.wasm    look at the bytes of a program, and change them',
       '  run Projects/Count.wasm ReadMe   count the lines, words and bytes of a file',
+      '  run Projects/Tune.js       hear a program play a tune',
+      '  play C4 E4 G4 C5:400       play notes; "play Projects/Jingle.tune" plays a file',
       '',
     ].join('\n'),
   },

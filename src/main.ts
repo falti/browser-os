@@ -2,6 +2,8 @@ import './styles/workbench-retro/tokens.css';
 import './styles/workbench-retro/bundle.css';
 import './styles/app.css';
 import { createFileSystem } from './boot';
+import { Sound } from './sound';
+import { createWebAudio } from './sound/web-audio';
 import { LocalStorageBackend } from './storage/backend';
 import { LoggingBackend, SysLog } from './syslog';
 import { mountDesktop } from './ui/desktop';
@@ -16,8 +18,10 @@ window.addEventListener('unhandledrejection', (event) => log.error('js', `Unhand
 // written to it shows in the log.
 const storage = new LoggingBackend(new LocalStorageBackend(), log);
 const fs = createFileSystem(storage, log);
-mountDesktop(document.getElementById('screen')!, fs, storage, log, () => location.reload());
+// Sound is made in the page, by Web Audio; the switch and the volume are kept with the rest.
+const sound = new Sound({ backend: createWebAudio(), store: storage, log });
+mountDesktop(document.getElementById('screen')!, fs, storage, log, () => location.reload(), sound);
 log.info('boot', 'Desktop ready');
 
 // For poking around from the browser console.
-Object.assign(globalThis, { bos: { fs, log } });
+Object.assign(globalThis, { bos: { fs, log, sound } });

@@ -1,4 +1,5 @@
 import { FsError, resolvePath, type FileSystem } from '../fs';
+import { checkChannel, checkSample, checkSlot, checkTune, SoundError, type Note, type Sample } from '../sound/tune';
 import { GadgetError, parseContent, parseTitle, parseWindowSpec, type Gadget, type WindowEvent, type WindowSpec } from './gadgets';
 
 /** A system call that was made wrongly: unknown name, or arguments of the wrong kind. */
@@ -26,6 +27,19 @@ export interface WindowHost {
   nextEvent(id: number): Promise<WindowEvent>;
 }
 
+/**
+ * The sound system as one program has it: its own samples, and tunes that end with it.
+ * What is handed in here has been checked already.
+ */
+export interface SoundHost {
+  /** Starts a tune on a channel; the promise is fulfilled when the tune is over or was ended. */
+  play(notes: Note[], channel: number): Promise<void>;
+  /** Ends the program's tune on one channel, or on all. */
+  stop(channel?: number): void;
+  /** Keeps a sample under a number for later notes; null forgets it. */
+  setSample(slot: number, sample: Sample | null): void;
+}
+
 /** What a running program is given by the system around it. */
 export interface ProcessEnv {
   fs: FileSystem;
@@ -39,6 +53,8 @@ export interface ProcessEnv {
   system(line: string): { output: string; ok: boolean };
   /** Without it, programs cannot open windows. */
   windows?: WindowHost;
+  /** Without it, programs cannot make sound. */
+  sound?: SoundHost;
   /** The title of a window that names none; usually the program's name. */
   name?: string;
 }
@@ -85,6 +101,10 @@ export function createSyscalls(env: ProcessEnv): (name: string, args: unknown[])
     if (!Number.isSafeInteger(value)) throw new SyscallError('window must be a number');
     return value as number;
   };
+  const sound = (): SoundHost => {
+    if (!env.sound) throw new SyscallError('No sound system');
+    return env.sound;
+  };
   const mustBeOpen = (there: boolean) => {
     if (!there) throw new SyscallError('The window is closed');
   };
@@ -114,6 +134,15 @@ export function createSyscalls(env: ProcessEnv): (name: string, args: unknown[])
     'win.title': (id, title) => mustBeOpen(windows().setTitle(windowId(id), parseTitle(title))),
     'win.event': (id) => windows().nextEvent(windowId(id)),
     'win.close': (id) => windows().close(windowId(id)),
+
+    // A tune is text or a list of notes; with `wait` the answer comes when it is over.
+    'sound.play': (tune, channel, wait) => {
+      const over = sound().play(checkTune(tune), checkChannel(channel));
+      return flag(wait, 'wait') ? over : undefined;
+    },
+    'sound.stop': (channel) => sound().stop(channel === undefined ? undefined : checkChannel(channel)),
+    'sound.sample': (slot, data, rate, loop) =>
+      sound().setSample(checkSlot(slot), data === null ? null : checkSample(data, rate, loop)),
   };
 
   return (name, args) => {
@@ -144,10 +173,13 @@ export const SYSCALL_NAMES = [
   'win.title',
   'win.event',
   'win.close',
+  'sound.play',
+  'sound.stop',
+  'sound.sample',
 ] as const;
 
 /** How a failed call is told to the program: a code it can test and a message to show. */
 export function describeFailure(e: unknown): { code: string; message: string } | null {
-  if (e instanceof FsError || e instanceof SyscallError || e instanceof GadgetError) return { code: e.code, message: e.message };
+  if (e instanceof FsError || e instanceof SyscallError || e instanceof GadgetError || e instanceof SoundError) return { code: e.code, message: e.message };
   return null;
 }

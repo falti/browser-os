@@ -18,6 +18,7 @@ import { buildWorkerCode, type ProgramConfig } from './worker-source';
  *     AmigaDOS paths ("Work:Notes", "/" for the parent); "." and ".." work as well.
  *   - An open file is held whole in memory and written back when it is closed or the
  *     program ends.
+ *   - Beyond WASI there is the import module "bos", so far with sound only.
  *
  * Like the bootstrap it is kept as text, and must not contain a backtick.
  */
@@ -30,7 +31,7 @@ const E = { SUCCESS: 0, ACCES: 2, BADF: 8, BUSY: 10, EXIST: 20, INVAL: 28, IO: 2
   NOSPC: 51, NOSYS: 52, NOTDIR: 54, NOTEMPTY: 55, NOTSUP: 58, SPIPE: 70, XDEV: 75 };
 const CODES = { 'not-found': E.NOENT, 'exists': E.EXIST, 'not-dir': E.NOTDIR, 'not-file': E.ISDIR,
   'dir-not-empty': E.NOTEMPTY, 'disk-full': E.NOSPC, 'no-volume': E.NOENT, 'invalid-name': E.INVAL,
-  'invalid-path': E.INVAL, 'protected': E.ACCES, 'in-use': E.BUSY, 'cross-device': E.XDEV, 'bad-call': E.INVAL };
+  'invalid-path': E.INVAL, 'protected': E.ACCES, 'in-use': E.BUSY, 'cross-device': E.XDEV, 'bad-call': E.INVAL, 'bad-sound': E.INVAL };
 const FILETYPE = { char: 2, dir: 3, file: 4 };
 const DIRENT_SIZE = 24;
 
@@ -386,13 +387,28 @@ for (const name of ['clock_res_get', 'fd_advise', 'fd_allocate', 'fd_fdstat_set_
   wasi[name] = () => E.NOSYS;
 }
 
+// What Browser OS offers beyond WASI, as the import module "bos". Each goes through a
+// system call like everything else. A tune is handed over as text.
+const bos = {
+  sound_play: waiting(async (ptr, length, channel, wait) => {
+    const tune = string(ptr, length);
+    await (wait ? sound.play(tune, channel) : sound.start(tune, channel));
+  }),
+  sound_stop: waiting(async (channel) => {
+    await sound.stop(channel < 0 ? undefined : channel);
+  }),
+  sound_sample: waiting(async (slot, ptr, length, rate, loop) => {
+    await sound.sample(slot, length === 0 ? null : mem().slice(ptr, ptr + length), { rate, loop: loop !== 0 });
+  }),
+};
+
 const binary = atob(__image);
 const image = new Uint8Array(binary.length);
 for (let i = 0; i < binary.length; i++) image[i] = binary.charCodeAt(i);
 
 let instance;
 try {
-  instance = (await WebAssembly.instantiate(image, { wasi_snapshot_preview1: wasi })).instance;
+  instance = (await WebAssembly.instantiate(image, { wasi_snapshot_preview1: wasi, bos })).instance;
 } catch (e) {
   throw __name + ': Not a program this system can run (' + (e && e.message) + ')';
 }

@@ -56,3 +56,16 @@ export declare function path_unlink_file(dirFd: i32, path: usize, pathLength: i3
 // @ts-ignore: decorator
 @external("wasi_snapshot_preview1", "poll_oneoff")
 export declare function poll_oneoff(subs: usize, events: usize, count: i32, fired: usize): i32;
+
+// Beyond WASI: what only Browser OS has, in the import module "bos". All return an error
+// number like the calls above. Prefer the wrappers in ./sys.
+
+// @ts-ignore: decorator
+@external("bos", "sound_play")
+export declare function sound_play(tune: usize, tuneLength: i32, channel: i32, wait: i32): i32;
+// @ts-ignore: decorator
+@external("bos", "sound_stop")
+export declare function sound_stop(channel: i32): i32;
+// @ts-ignore: decorator
+@external("bos", "sound_sample")
+export declare function sound_sample(slot: i32, data: usize, length: i32, rate: i32, loop: i32): i32;

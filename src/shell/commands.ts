@@ -1,4 +1,5 @@
 import { FsError, isInside, resolvePath, type FileSystem } from '../fs';
+import { parseTune, SoundError, type Note } from '../sound/tune';
 import { formatEntry, type SysLog } from '../syslog';
 import { formatDate, formatDateWithDay } from './date';
 import type { Token } from './tokenize';
@@ -11,8 +12,24 @@ export class ShellError extends Error {
   }
 }
 
+/** The sound system, as far as the Shell uses it. The system's `Sound` is one. */
+export interface ShellSound {
+  /** Starts a tune on the first channel and returns at once. */
+  play(notes: Note[]): unknown;
+  beep(): void;
+  /** Ends every tune. */
+  stop(): void;
+  readonly on: boolean;
+  /** 0 to 100. */
+  readonly volume: number;
+  setOn(on: boolean): void;
+  setVolume(volume: number): void;
+}
+
 /** Things only the window around a Shell can do. Each may throw ShellError to refuse. */
 export interface ShellHost {
+  /** Without it, the Shell is silent: `beep`, `play` and `sound` refuse. */
+  sound?: ShellSound;
   /** Opens another Shell window. */
   newShell?(): void;
   /** Closes this Shell's window. */
@@ -97,6 +114,16 @@ function translate(ctx: CommandContext, args: Token[], command: string, ext: str
   let output = resolvePath(to ?? program, to === undefined ? resolvePath('/', source) : ctx.cwd);
   if (ctx.fs.exists(output) && ctx.fs.stat(output).type === 'dir') output = resolvePath(program, output);
   ctx.compile(source, output);
+}
+
+/** Runs what may refuse a tune or a volume, and words the refusal as the command's own. */
+function sounding<T>(command: string, action: () => T): T {
+  try {
+    return action();
+  } catch (e) {
+    if (e instanceof SoundError) throw new ShellError(`${command}: ${e.message}`);
+    throw e;
+  }
 }
 
 /** Removes Unix-style flags ("-rf") and returns their letters. Quote a name that starts with a dash. */
@@ -385,6 +412,59 @@ export const COMMANDS = new Map<string, Command>(
       usage: 'assemble <source> [to <program>]',
       summary: 'Assemble a WebAssembly text file (.wat) to a program',
       run: (ctx, args) => translate(ctx, args, 'assemble', 'wat'),
+    },
+
+    beep: {
+      usage: 'beep',
+      summary: 'Sound the system beep',
+      run(ctx, args) {
+        expect(args, 0, 0);
+        if (!ctx.host.sound) throw new ShellError('beep: No sound system');
+        ctx.host.sound.beep();
+      },
+    },
+
+    play: {
+      usage: 'play <notes> | <file>',
+      summary: 'Play a tune: C4 E4:400 -:100 440, after square, sine, noise...',
+      run(ctx, args) {
+        const words = expect(args, 1);
+        if (!ctx.host.sound) throw new ShellError('play: No sound system');
+        // One word that names a file is a tune kept on a disk. A note with its length
+        // ("A4:500") looks like a path on a disk that is not there; it is a note.
+        let text = words.join(' ');
+        if (words.length === 1) {
+          let file: string | null = null;
+          try {
+            const path = resolvePath(text, ctx.cwd);
+            if (ctx.fs.exists(path) && ctx.fs.stat(path).type === 'file') file = path;
+          } catch (e) {
+            if (!(e instanceof FsError)) throw e;
+          }
+          if (file !== null) {
+            if (ctx.fs.stat(file).binary) throw new FsError('not-text', text);
+            text = ctx.fs.readFile(file);
+          }
+        }
+        const { sound } = ctx.host;
+        sounding('play', () => sound.play(parseTune(text)));
+      },
+    },
+
+    sound: {
+      usage: 'sound [on|off|stop|<volume>]',
+      summary: 'Switch the sound, end all tunes, or set the volume (0 to 100)',
+      run(ctx, args) {
+        const [word] = expect(args, 0, 1);
+        const { sound } = ctx.host;
+        if (!sound) throw new ShellError('sound: No sound system');
+        const wanted = word?.toLowerCase();
+        if (wanted === 'on' || wanted === 'off') sound.setOn(wanted === 'on');
+        else if (wanted === 'stop') sound.stop();
+        else if (wanted !== undefined && /^\d+$/.test(wanted)) sounding('sound', () => sound.setVolume(Number(wanted)));
+        else if (wanted !== undefined) throw new ShellError(`${word}: Must be on, off, stop or a volume from 0 to 100`);
+        if (wanted !== 'stop') ctx.print(`Sound is ${sound.on ? 'on' : 'off'}, volume ${sound.volume}`);
+      },
     },
 
     syslog: {

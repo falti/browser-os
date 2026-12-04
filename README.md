@@ -32,3 +32,22 @@ run Projects/Greet.wasm
 ```
 
 And a hex editor for the bytes of any file: `hex Projects/Greet.wasm`, or Edit Bytes in the Icons menu. A file that is not text opens in it by double click. Typing overwrites, in hexadecimal on the left and as characters on the right; the Insert checkbox makes it insert, and Ctrl+S or Cmd+S saves. When the file is a WebAssembly program, a listing below the bytes shows what they mean, down to each instruction (`local.get 0`, `i32.add`, `call 3  ;; fd_write`): move through the bytes and the listing follows, choose a line and the cursor jumps to its bytes, change a byte and the listing is read again.
+
+## Sound
+
+Browser OS has four sound channels, as the Amiga had. In a Shell:
+
+```
+beep
+play C4 E4 G4 C5:400
+play triangle len:120 C5 E5 G5 -:60 noise 8000:80
+play Projects/Jingle.tune
+sound off
+sound 50
+```
+
+A tune is text: notes by name (`C4`, `F#3`, `Bb5`) or in Hertz, `-` for a rest, and behind a colon the length in milliseconds. `square`, `triangle`, `sawtooth`, `sine` and `noise` set the sound of the notes that follow, `len:` their length, `vol:` their volume in percent. `sound` switches it on and off, ends all tunes (`sound stop`) or sets the volume; the Workbench menu has the switch too, and a requester that reports an error beeps.
+
+Programs make sound the same way, as data: `await sound.play('C4 E4 G4', channel)` in JavaScript, `playTune("C4 E4 G4")` from `"sys"` in AssemblyScript. A program can also hand over short samples (up to 64 KB of signed 8-bit values each, eight a program) and play notes with them. `run Projects/Tune.js` shows all of it; Edit in the Icons menu opens its text. A program cannot play a sound file or anything from the network, and its sound ends when it does.
+
+The browser allows no sound before the first click or key press; until then tunes play in silence. Not built yet: effects and envelopes, stereo, MOD files, a volume gadget. Safari was not tried.

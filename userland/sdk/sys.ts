@@ -279,3 +279,35 @@ export function joinPath(dir: string, name: string): string {
   if (dir == "" || dir.endsWith(":") || dir.endsWith("/")) return dir + name;
   return dir + "/" + name;
 }
+
+// Sound. A tune is text: notes by name or in Hertz with their length in milliseconds behind
+// a colon ("C4:200 E4 440:100 -:50", "-" is a rest), words that set the sound of the notes
+// that follow (square, triangle, sawtooth, sine, noise, sample0 to sample7), and "len:150"
+// and "vol:50" for their length and volume. There are four channels, 0 to 3; a tune takes
+// the place of the one that plays on its channel. Sound ends with the program.
+
+/** Play a tune and wait until it is over. Returns false when the tune cannot be read. */
+export function playTune(tune: string, channel: i32 = 0): bool {
+  const text = String.UTF8.encode(tune);
+  return check(wasi.sound_play(changetype<usize>(text), text.byteLength, channel, 1));
+}
+
+/** Start a tune and go on at once. Returns false when the tune cannot be read. */
+export function startTune(tune: string, channel: i32 = 0): bool {
+  const text = String.UTF8.encode(tune);
+  return check(wasi.sound_play(changetype<usize>(text), text.byteLength, channel, 0));
+}
+
+/** End the tune on one channel, or on all (-1). */
+export function stopSound(channel: i32 = -1): void {
+  wasi.sound_stop(channel);
+}
+
+/**
+ * Keep a sample under a number, 0 to 7, for notes that follow "sample<number>" in a tune:
+ * `length` signed bytes from memory, recorded at `rate` values a second (1000 to 48000). It
+ * sounds as recorded at 440 Hz (A4). A length of 0 forgets the sample.
+ */
+export function setSample(slot: i32, ptr: usize, length: i32, rate: i32, loop: bool = false): bool {
+  return check(wasi.sound_sample(slot, ptr, length, rate, loop ? 1 : 0));
+}

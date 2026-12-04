@@ -1,0 +1,6 @@
+; A tune for the Shell:  play Jingle.tune
+; Notes by name (C4, F#3, Bb5) or in Hertz, "-" is a rest; behind a colon the length in
+; milliseconds. square, triangle, sawtooth, sine and noise set the sound of what follows,
+; len: the length of notes that name none, vol: the volume in percent.
+triangle len:140
+C5 E5 G5 C6:280 -:140 G5 C6:560

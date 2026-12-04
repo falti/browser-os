@@ -7,6 +7,7 @@ import { STARTUP_SEQUENCE } from '../seed';
 import { MemoryBackend, type StorageBackend } from '../storage/backend';
 import { SysLog } from '../syslog';
 import { formatDate, quote, Shell, ShellError } from '../shell';
+import { Sound } from '../sound';
 import { isWasm } from '../wasm/listing';
 import { createAboutView, type AboutView } from './about';
 import { diskSummary } from './disk-usage';
@@ -47,7 +48,8 @@ const MAX_SHELLS = 8;
  * that were open the last time, or a first Shell. `store` is where the places of windows are
  * remembered; by default they are forgotten with the page. `log` is the system log the window
  * system and the Shells report to and the System Log window shows. `restart` starts the whole
- * system again (the page reloads); a factory reset needs it.
+ * system again (the page reloads); a factory reset needs it. `sound` is the sound system the
+ * Shells, the programs and the Workbench's own beep use; by default one that is never heard.
  */
 export function mountDesktop(
   root: HTMLElement,
@@ -55,6 +57,7 @@ export function mountDesktop(
   store: StorageBackend = new MemoryBackend(),
   log: SysLog = new SysLog(),
   restart: () => void = () => {},
+  sound: Sound = new Sound({ store, log }),
 ): void {
   root.className = 'wb-screen desktop';
   root.innerHTML = `
@@ -98,6 +101,7 @@ export function mountDesktop(
       process,
       log,
       host: {
+        sound,
         newShell: () => {
           if (!openShell()) throw new ShellError('Too many Shells');
         },
@@ -121,6 +125,7 @@ export function mountDesktop(
         runProgram: (path, source, args) =>
           view.runProgram((io) => {
             const programWindows = new ProgramWindows(openProgramWindow);
+            const programSound = sound.client(baseName(path));
             return startProcess({
               name: path,
               source,
@@ -132,12 +137,14 @@ export function mountDesktop(
                 input: io.input,
                 system: (line) => shell.run(line),
                 windows: programWindows,
+                sound: programSound,
                 name: baseName(path),
               },
               sandbox: createSandbox,
               onExit: (error) => {
-                // A program's windows go with it.
+                // A program's windows and its sound go with it.
                 programWindows.closeAll();
+                programSound.dispose();
                 io.exit(error);
                 update();
               },
@@ -268,7 +275,11 @@ export function mountDesktop(
     });
   };
 
-  const tell = (title: string, text: string) => ask(title, { text, onOk: () => {} });
+  /** Says that something went wrong, with the system's beep, as the Amiga did. */
+  const tell = (title: string, text: string) => {
+    sound.beep();
+    ask(title, { text, onOk: () => {} });
+  };
 
   /** Runs something that reads the disks; a failure is shown in a requester. */
   const attempt = (action: () => void) => {
@@ -689,6 +700,7 @@ export function mountDesktop(
         { label: 'New Shell', shortcut: 'S', enabled: () => processes.size < MAX_SHELLS, run: openShell },
         { label: 'Empty Trashcan...', enabled: () => listTrash(fs).length > 0, run: emptyTrashcan },
         { label: 'System Log', run: openSysLog },
+        { label: () => (sound.on ? 'Sound Off' : 'Sound On'), run: () => sound.setOn(!sound.on) },
         { label: 'Reset to Factory Defaults...', run: resetSystem },
         { label: 'About...', run: openAbout },
       ],

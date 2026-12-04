@@ -87,9 +87,20 @@ const __bosMain = (() => {
       close: () => call('win.close', id),
     });
   };
+  // Sound is described as data too: a tune is text ("C4 E4:400 G4") or a list of notes.
+  // play waits until the tune is over, start does not; a sample is bytes kept under a number.
+  const sound = Object.freeze({
+    play: (tune, channel) => call('sound.play', tune, channel, true),
+    start: (tune, channel) => call('sound.play', tune, channel, false),
+    stop: (channel) => call('sound.stop', channel),
+    beep: () => call('sound.play', 'A5:120', 3, true),
+    sample: (slot, data, options) => call('sound.sample', slot, data === undefined ? null : data,
+      options && options.rate !== undefined ? options.rate : 8000, Boolean(options && options.loop)),
+  });
   const api = {
     print,
     openWindow,
+    sound,
     input: (prompt) => { flush(); return call('input', prompt === undefined ? '' : String(prompt)); },
     system: (line) => { flush(); return call('system', line); },
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -144,7 +155,7 @@ const __bosMain = (() => {
     lineOffset = config.lineOffset;
     api.exit = () => { end(); return new Promise(() => {}); };
     Promise.resolve()
-      .then(() => main(config.args, config.cwd, api.print, api.input, api.fs, api.sleep, api.system, api.exit, api.openWindow))
+      .then(() => main(config.args, config.cwd, api.print, api.input, api.fs, api.sleep, api.system, api.exit, api.openWindow, api.sound))
       .then(() => end(), (e) => end(explain(e, config.lineOffset)));
   };
 })();
@@ -158,7 +169,7 @@ export interface ProgramConfig {
 }
 
 /** What a program sees besides the language itself, in the order they are handed in. */
-export const PROGRAM_GLOBALS = ['args', 'cwd', 'print', 'input', 'fs', 'sleep', 'system', 'exit', 'openWindow'] as const;
+export const PROGRAM_GLOBALS = ['args', 'cwd', 'print', 'input', 'fs', 'sleep', 'system', 'exit', 'openWindow', 'sound'] as const;
 
 const HEAD = `__bosMain(async function (${PROGRAM_GLOBALS.join(', ')}) {\n"use strict";\n`;
 
