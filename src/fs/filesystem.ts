@@ -1,0 +1,179 @@
+import { FsError } from './errors';
+import { formatPath, parsePath } from './path';
+import type { Inode, NodeType, Volume } from './volume';
+
+export interface Stat {
+  name: string;
+  type: NodeType;
+  size: number;
+  modified: number;
+  protection: string;
+}
+
+export interface VolumeInfo {
+  name: string;
+  capacity: number;
+  used: number;
+  free: number;
+}
+
+/**
+ * The mounted volumes, addressed by absolute AmigaDOS paths ("Work:Projects/Notes.txt").
+ * Names are case-insensitive but keep the case they were created with.
+ * Callers with a current directory turn relative paths into absolute ones with resolvePath().
+ */
+export class FileSystem {
+  private readonly mounted = new Map<string, Volume>();
+
+  constructor(volumes: Volume[] = []) {
+    for (const v of volumes) this.mount(v);
+  }
+
+  mount(volume: Volume): void {
+    const key = volume.name.toLowerCase();
+    if (this.mounted.has(key)) throw new FsError('exists', volume.name);
+    this.mounted.set(key, volume);
+  }
+
+  volumes(): VolumeInfo[] {
+    return [...this.mounted.values()].map((v) => {
+      const used = v.used;
+      return { name: v.name, capacity: v.capacity, used, free: v.capacity - used };
+    });
+  }
+
+  stat(path: string): Stat {
+    return toStat(this.find(path).node);
+  }
+
+  exists(path: string): boolean {
+    try {
+      this.find(path);
+      return true;
+    } catch (e) {
+      if (e instanceof FsError && (e.code === 'not-found' || e.code === 'not-dir')) return false;
+      throw e;
+    }
+  }
+
+  /** The path as stored: absolute, with the original upper and lower case. */
+  realPath(path: string): string {
+    const { volume, parts } = this.locate(path);
+    const [, ...below] = volume.lookupChain(parts);
+    return formatPath({ volume: volume.name, parts: below.map((n) => n.name) });
+  }
+
+  /** Entries of a folder, sorted by name. */
+  readDir(path: string): Stat[] {
+    const { volume, node } = this.find(path);
+    return volume.list(node).map(toStat);
+  }
+
+  /** With `parents`, also creates missing folders on the way and accepts an existing folder. */
+  makeDir(path: string, options: { parents?: boolean } = {}): void {
+    if (!options.parents) {
+      const { volume, parent, name } = this.findParent(path);
+      volume.createDir(parent, name);
+      return;
+    }
+    const { volume, parts } = this.locate(path);
+    let dir = volume.lookup([]);
+    parts.forEach((part, i) => {
+      const exists = dir.children?.has(part.toLowerCase());
+      dir = exists ? volume.lookup(parts.slice(0, i + 1)) : volume.createDir(dir, part);
+      if (dir.type !== 'dir') throw new FsError('not-dir', part);
+    });
+  }
+
+  readFile(path: string): string {
+    const { volume, node } = this.find(path);
+    return volume.read(node);
+  }
+
+  /** Creates the file or replaces its contents; with `append`, adds to the end. */
+  writeFile(path: string, content: string, options: { append?: boolean } = {}): void {
+    const { volume, parent, name } = this.findParent(path);
+    volume.writeFile(parent, name, content, options.append);
+  }
+
+  /** Deletes a file or folder. A folder with contents needs `recursive`. */
+  remove(path: string, options: { recursive?: boolean } = {}): void {
+    const { volume, node } = this.find(path);
+    volume.remove(node, options.recursive);
+  }
+
+  /** Renames or moves within one volume. The target must not exist. */
+  rename(from: string, to: string): void {
+    const source = this.find(from);
+    const target = this.findParent(to);
+    if (source.volume !== target.volume) throw new FsError('cross-device', to);
+    source.volume.move(source.node, target.parent, target.name);
+  }
+
+  /**
+   * Copies a file to `to`, or into `to` when that is a folder.
+   * A folder needs `recursive`; its contents go into `to`, which is created if missing.
+   */
+  copy(from: string, to: string, options: { recursive?: boolean } = {}): void {
+    const source = this.stat(from);
+    const target = this.exists(to) ? this.stat(to) : undefined;
+
+    if (source.type === 'file') {
+      this.writeFile(target?.type === 'dir' ? join(to, source.name) : to, this.readFile(from));
+      return;
+    }
+
+    if (!options.recursive) throw new FsError('not-file', from);
+    if (target && target.type !== 'dir') throw new FsError('not-dir', to);
+    if (isInside(to, from)) throw new FsError('invalid-path', to);
+    if (!target) this.makeDir(to);
+    for (const entry of this.readDir(from)) {
+      this.copy(join(from, entry.name), join(to, entry.name), options);
+    }
+  }
+
+  setProtection(path: string, protection: string): void {
+    const { volume, node } = this.find(path);
+    volume.setProtection(node, protection);
+  }
+
+  private locate(path: string): { volume: Volume; parts: string[] } {
+    const parsed = parsePath(path);
+    const volume = this.mounted.get(parsed.volume.toLowerCase());
+    if (!volume) throw new FsError('no-volume', parsed.volume);
+    return { volume, parts: parsed.parts };
+  }
+
+  private find(path: string): { volume: Volume; node: Inode } {
+    const { volume, parts } = this.locate(path);
+    return { volume, node: volume.lookup(parts) };
+  }
+
+  /** The folder that holds (or will hold) the last name of `path`. */
+  private findParent(path: string): { volume: Volume; parent: Inode; name: string } {
+    const { volume, parts } = this.locate(path);
+    const name = parts[parts.length - 1];
+    if (name === undefined) throw new FsError('invalid-path', path);
+    const parent = volume.lookup(parts.slice(0, -1));
+    if (parent.type !== 'dir') throw new FsError('not-dir', parent.name);
+    return { volume, parent, name };
+  }
+}
+
+function toStat(node: Inode): Stat {
+  const { name, type, size, modified, protection } = node;
+  return { name, type, size, modified, protection };
+}
+
+function join(dir: string, name: string): string {
+  const { volume, parts } = parsePath(dir);
+  return formatPath({ volume, parts: [...parts, name] });
+}
+
+/** True when `path` is `dir` itself or lies below it. */
+function isInside(path: string, dir: string): boolean {
+  const p = parsePath(path);
+  const d = parsePath(dir);
+  const same = (a: string, b: string | undefined) => a.toLowerCase() === b?.toLowerCase();
+  return same(d.volume, p.volume) && d.parts.every((part, i) => same(part, p.parts[i]));
+}
