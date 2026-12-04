@@ -11,8 +11,11 @@ function dropTargetAt(x: number, y: number, except: HTMLElement): HTMLElement | 
  * Lets an icon be dragged with the mouse or a pen. A copy of the icon follows the pointer and
  * the drawer or disk under it is marked; on release there, `onDrop` gets that drawer's path.
  * Escape, or a release anywhere else, drops nothing. A finger scrolls instead of dragging.
+ *
+ * `onStart` runs when the drag begins and returns how many icons travel with this one; more
+ * than one shows as a number on the copy.
  */
-export function makeDraggable(icon: HTMLElement, onDrop: (drawer: string) => void): void {
+export function makeDraggable(icon: HTMLElement, onDrop: (drawer: string) => void, onStart: () => number = () => 1): void {
   icon.addEventListener('pointerdown', (down) => {
     if (down.button !== 0 || down.pointerType === 'touch') return;
     const box = icon.getBoundingClientRect();
@@ -34,6 +37,13 @@ export function makeDraggable(icon: HTMLElement, onDrop: (drawer: string) => voi
         ghost = icon.cloneNode(true) as HTMLElement;
         ghost.classList.add('wb-icon--ghost');
         ghost.removeAttribute('data-drop-path');
+        const count = onStart();
+        if (count > 1) {
+          const badge = document.createElement('span');
+          badge.className = 'badge wb-icon__count';
+          badge.textContent = String(count);
+          ghost.append(badge);
+        }
         document.body.append(ghost);
       }
       ghost.style.left = `${box.left + dx}px`;

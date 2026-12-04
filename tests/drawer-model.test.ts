@@ -10,6 +10,7 @@ import {
   nameProblem,
   parentPath,
   samePath,
+  topLevel,
 } from '../src/ui/drawer-model';
 
 describe('drawer paths', () => {
@@ -99,5 +100,15 @@ describe('movedPath', () => {
   it('leaves other paths alone', () => {
     expect(movedPath('Work:ab/Notes', 'Work:a', 'Work:c')).toBe('Work:ab/Notes');
     expect(movedPath('RAM:a/Notes', 'Work:a', 'Work:c')).toBe('RAM:a/Notes');
+  });
+});
+
+describe('topLevel', () => {
+  it('drops doubles and what lies inside another path of the group', () => {
+    expect(topLevel(['Work:a', 'Work:b/c', 'work:A', 'Work:a/deep/f', 'Work:b'])).toEqual(['Work:a', 'Work:b']);
+  });
+
+  it('keeps paths that only look alike', () => {
+    expect(topLevel(['Work:a', 'Work:ab', 'RAM:a/f'])).toEqual(['Work:a', 'Work:ab', 'RAM:a/f']);
   });
 });

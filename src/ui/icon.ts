@@ -32,32 +32,59 @@ const GLYPHS: Record<IconKind, string> = {
   shell: box(2, 2, 20, 16, 'text', true) + box(4, 5, 2, 2, 'surface') + box(6, 7, 2, 2, 'surface') + box(4, 9, 2, 2, 'surface') + box(10, 13, 6, 2, 'accent'),
 };
 
-/** The one selected icon on the screen, which the Icons menu acts on. */
+/** The selected icons on the whole screen, in the order they were selected. The Icons menu acts on them. */
 export class IconSelection {
-  private selected: { element: HTMLElement; target: IconTarget } | null = null;
+  private readonly selected = new Map<HTMLElement, IconTarget>();
 
-  get target(): IconTarget | null {
-    return this.selected?.target ?? null;
+  get size(): number {
+    return this.selected.size;
   }
 
-  get element(): HTMLElement | null {
-    return this.selected?.element ?? null;
+  get targets(): IconTarget[] {
+    return [...this.selected.values()];
   }
 
+  get elements(): HTMLElement[] {
+    return [...this.selected.keys()];
+  }
+
+  has(element: HTMLElement): boolean {
+    return this.selected.has(element);
+  }
+
+  /** Selects this icon alone. */
   set(element: HTMLElement, target: IconTarget): void {
-    if (this.selected?.element !== element) this.clear();
-    this.selected = { element, target };
+    for (const other of this.elements) {
+      if (other !== element) this.remove(other);
+    }
+    this.add(element, target);
+  }
+
+  add(element: HTMLElement, target: IconTarget): void {
+    this.selected.set(element, target);
     element.setAttribute('aria-pressed', 'true');
   }
 
+  remove(element: HTMLElement): void {
+    if (this.selected.delete(element)) element.setAttribute('aria-pressed', 'false');
+  }
+
+  toggle(element: HTMLElement, target: IconTarget): void {
+    if (this.has(element)) this.remove(element);
+    else this.add(element, target);
+  }
+
   clear(): void {
-    this.selected?.element.setAttribute('aria-pressed', 'false');
-    this.selected = null;
+    for (const element of this.elements) this.remove(element);
   }
 }
 
+/** True when a click or press is meant to add to the selection: Shift, or Ctrl or Cmd. */
+export const extendsSelection = (event: MouseEvent | KeyboardEvent) => event.shiftKey || event.ctrlKey || event.metaKey;
+
 /**
- * A Workbench icon. One click, or reaching it with the Tab key, selects it; a double click,
+ * A Workbench icon. One click, or reaching it with the Tab key, selects it alone; a click
+ * with Shift (or Ctrl or Cmd) adds it to the selection or takes it out again. A double click,
  * Enter or Space, or a tap with a finger opens it.
  */
 export function createIcon(target: IconTarget, selection: IconSelection): HTMLButtonElement {
@@ -75,8 +102,15 @@ export function createIcon(target: IconTarget, selection: IconSelection): HTMLBu
   icon.addEventListener('pointerdown', (event) => {
     pointerType = event.pointerType;
   });
-  icon.addEventListener('focus', () => selection.set(icon, target));
+  // The Tab key selects what it reaches, but walks through a group of icons without breaking it up.
+  icon.addEventListener('focus', () => {
+    if (selection.size <= 1 && icon.matches(':focus-visible')) selection.set(icon, target);
+  });
   icon.addEventListener('click', (event) => {
+    if (extendsSelection(event)) {
+      selection.toggle(icon, target);
+      return;
+    }
     const opens = event.detail === 0 || event.detail >= 2 || pointerType === 'touch';
     selection.set(icon, target);
     if (opens) target.open();

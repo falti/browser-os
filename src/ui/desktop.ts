@@ -12,6 +12,7 @@ import {
   nameProblem,
   parentPath,
   samePath,
+  topLevel,
   type DrawerEntry,
 } from './drawer-model';
 import { createDrawerView, type DrawerView } from './drawer-view';
@@ -292,12 +293,13 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
     }
   };
 
-  /** Puts a file or drawer into the trash drawer of its disk. */
-  const toTrash = (path: string) => {
+  /** Puts files and drawers into the trash drawers of their disks. */
+  const toTrash = (paths: string[]) => {
     attempt(() => {
-      const to = moveToTrash(fs, path);
-      if (to === null) return;
-      relocate(path, to);
+      for (const path of topLevel(paths)) {
+        const to = moveToTrash(fs, path);
+        if (to !== null) relocate(path, to);
+      }
       selection.clear();
     });
     update();
@@ -338,26 +340,33 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
 
   /**
    * An icon was dropped on a drawer or disk: move it there, or copy it if that is another
-   * disk. Dropped on the Trashcan, it goes to the trash of its own disk.
+   * disk. Dropped on the Trashcan, it goes to the trash of its own disk. An icon that is part
+   * of the selection takes the other selected files and drawers along.
    */
   function dropEntry(entry: DrawerEntry, drawer: string): void {
+    const selected = selectedEntries().map((e) => e.path);
+    const paths = selected.some((path) => samePath(path, entry.path)) ? topLevel(selected) : [entry.path];
     if (drawer === TRASH_TARGET) {
-      toTrash(entry.path);
+      // A disk's own Trashcan drawer, caught up in a group, stays where it is.
+      toTrash(paths.filter((path) => !isTrashDrawer(path)));
       return;
     }
     attempt(() => {
-      const action = dropAction(entry.path, drawer);
-      if (action.kind === 'none') return;
-      if (action.kind === 'refuse') {
-        tell('Workbench', action.why);
-        return;
-      }
-      if (fs.exists(action.to)) throw new FsError('exists', action.to);
-      if (action.kind === 'move') {
-        fs.rename(entry.path, action.to);
-        relocate(entry.path, action.to);
-      } else {
-        fs.copy(entry.path, action.to, { recursive: true });
+      for (const path of paths) {
+        if (samePath(path, drawer)) continue; // the drawer the group was dropped on is one of the group
+        const action = dropAction(path, drawer);
+        if (action.kind === 'none') continue;
+        if (action.kind === 'refuse') {
+          tell('Workbench', action.why);
+          return;
+        }
+        if (fs.exists(action.to)) throw new FsError('exists', action.to);
+        if (action.kind === 'move') {
+          fs.rename(path, action.to);
+          relocate(path, action.to);
+        } else {
+          fs.copy(path, action.to, { recursive: true });
+        }
       }
       selection.clear();
     });
@@ -370,17 +379,20 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
     return (win && drawers.get(win)) || null;
   };
 
-  /** The selected icon, if it stands for a file or drawer that can be renamed and deleted. */
-  const selectedEntry = () => {
-    const target = selection.target;
-    return target?.path !== undefined && target.kind !== 'disk' ? { ...target, path: target.path } : null;
-  };
+  /** The drawer view in the active window: a drawer's, or the Trashcan's. */
+  const activeView = () => activeDrawer() ?? (trash && windows.activeWindow === trash.win ? trash.view : null);
 
-  /** The selected icon, if it can go to the Trashcan. */
-  const selectedForTrash = () => {
-    const entry = selectedEntry();
-    return entry && !isTrashDrawer(entry.path) && !isInTrash(entry.path) ? entry : null;
-  };
+  /** The selected icons that stand for files and drawers, which can be deleted and thrown away. */
+  const selectedEntries = () =>
+    selection.targets.flatMap((target) =>
+      target.path !== undefined && target.kind !== 'disk' ? [{ ...target, path: target.path }] : [],
+    );
+
+  /** The selected icon, if it is the only one and can be renamed. */
+  const selectedEntry = () => (selection.size === 1 ? (selectedEntries()[0] ?? null) : null);
+
+  /** The selected icons that can go to the Trashcan. */
+  const selectedForTrash = () => selectedEntries().filter((e) => !isTrashDrawer(e.path) && !isInTrash(e.path));
 
   const newDrawer = () => {
     const drawer = activeDrawer();
@@ -417,14 +429,22 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
   };
 
   const deleteSelected = () => {
-    const entry = selectedEntry();
-    if (!entry) return;
-    const what = entry.kind === 'drawer' ? `the drawer "${entry.label}" and everything in it` : `"${entry.label}"`;
+    const entries = selectedEntries();
+    const [only] = entries;
+    if (!only) return;
+    const what =
+      entries.length > 1
+        ? `the ${entries.length} selected things, with everything in them`
+        : only.kind === 'file'
+          ? `"${only.label}"`
+          : `the drawer "${only.label}" and everything in it`;
     ask('Delete', {
       text: `Delete ${what}? This cannot be undone.`,
       ok: 'Delete',
       cancel: 'Cancel',
-      onOk: () => fs.remove(entry.path, { recursive: true }),
+      onOk: () => {
+        for (const path of topLevel(entries.map((e) => e.path))) fs.remove(path, { recursive: true });
+      },
     });
   };
 
@@ -443,6 +463,7 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
       items: [
         { label: 'New Drawer...', enabled: () => activeDrawer() !== null, run: newDrawer },
         { label: 'Open Parent', enabled: () => parentPath(activeDrawer()?.path ?? 'x:') !== null, run: openParent },
+        { label: 'Select Contents', shortcut: 'A', enabled: () => activeView() !== null, run: () => activeView()?.selectAll() },
         'separator',
         { label: 'Zoom', shortcut: 'Z', enabled: hasActive, run: () => windows.zoomActive() },
         { label: 'To front or back', shortcut: 'B', enabled: hasActive, run: () => windows.changeActiveDepth() },
@@ -462,18 +483,22 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
     {
       title: 'Icons',
       items: [
-        { label: 'Open', shortcut: 'O', enabled: () => selection.target !== null, run: () => selection.target?.open() },
+        {
+          label: 'Open',
+          shortcut: 'O',
+          enabled: () => selection.size > 0,
+          run: () => {
+            for (const target of selection.targets) target.open();
+          },
+        },
         { label: 'Rename...', shortcut: 'R', enabled: () => selectedEntry() !== null, run: renameSelected },
         {
           label: 'To Trashcan',
           shortcut: 'D',
-          enabled: () => selectedForTrash() !== null,
-          run: () => {
-            const entry = selectedForTrash();
-            if (entry) toTrash(entry.path);
-          },
+          enabled: () => selectedForTrash().length > 0,
+          run: () => toTrash(selectedForTrash().map((e) => e.path)),
         },
-        { label: 'Delete...', enabled: () => selectedEntry() !== null, run: deleteSelected },
+        { label: 'Delete...', enabled: () => selectedEntries().length > 0, run: deleteSelected },
       ],
     },
   ];

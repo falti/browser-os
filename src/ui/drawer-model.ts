@@ -75,3 +75,12 @@ export function movedPath(path: string, from: string, to: string): string {
   const below = parsePath(path).parts.slice(parsePath(from).parts.length);
   return formatPath({ volume: target.volume, parts: [...target.parts, ...below] });
 }
+
+/**
+ * The paths of a group that have to be handled themselves: without doubles, and without what
+ * lies inside another path of the group, which travels with that one anyway.
+ */
+export function topLevel(paths: string[]): string[] {
+  const unique = paths.filter((path, i) => paths.findIndex((other) => samePath(other, path)) === i);
+  return unique.filter((path) => !unique.some((other) => !samePath(other, path) && isInside(path, other)));
+}

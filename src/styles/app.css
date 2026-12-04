@@ -254,3 +254,17 @@ body {
 .wb-icon:not(.wb-icon--full) .wb-icon__litter {
   display: none;
 }
+
+/* Selecting several icons: the box drawn in a drawer, and the number on a dragged group. */
+.drawer__lasso {
+  position: fixed;
+  box-sizing: border-box;
+  border: 2px dotted var(--text);
+  pointer-events: none;
+}
+
+.wb-icon__count {
+  position: absolute;
+  top: 0;
+  right: 8px;
+}
