@@ -19,6 +19,11 @@ export interface ShellHost {
   exit?(): void;
   /** Opens the text editor on a file, given as an absolute path. The file need not exist yet. */
   edit?(path: string): void;
+  /**
+   * Starts a JavaScript program in this Shell's window. `path` is absolute, `source` the
+   * program's text, `args` the words after its name. Returns at once; the program runs on.
+   */
+  runProgram?(path: string, source: string, args: string[]): void;
 }
 
 export interface CommandContext {
@@ -299,6 +304,17 @@ export const COMMANDS = new Map<string, Command>(
         const path = resolvePath(name!, ctx.cwd);
         if (ctx.fs.exists(path) && ctx.fs.stat(path).type === 'dir') throw new FsError('not-file', name);
         ctx.host.edit(path);
+      },
+    },
+
+    run: {
+      usage: 'run <program> [arguments]',
+      summary: 'Run a JavaScript program; Ctrl+C stops it',
+      run(ctx, args) {
+        const [name, ...rest] = expect(args, 1);
+        if (!ctx.host.runProgram) throw new ShellError('run: No window system');
+        const path = resolvePath(name!, ctx.cwd);
+        ctx.host.runProgram(path, ctx.fs.readFile(path), rest);
       },
     },
 

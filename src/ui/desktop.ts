@@ -1,4 +1,5 @@
 import { FsError, resolvePath, type FileSystem } from '../fs';
+import { createSandbox, startProcess } from '../process';
 import { STARTUP_SEQUENCE } from '../seed';
 import { MemoryBackend, type StorageBackend } from '../storage/backend';
 import { SysLog } from '../syslog';
@@ -87,6 +88,21 @@ export function mountDesktop(
         },
         exit: () => win?.close(),
         edit: (path) => openEditor(path),
+        runProgram: (path, source, args) =>
+          view.runProgram((io) =>
+            startProcess({
+              name: path,
+              source,
+              args,
+              env: { fs, cwd: shell.cwd, print: io.print, input: io.input, system: (line) => shell.run(line) },
+              sandbox: createSandbox,
+              onExit: (error) => {
+                io.exit(error);
+                update();
+              },
+              log,
+            }),
+          ),
       },
     });
     const view = createShellView(shell, { onCommand: update });
@@ -98,6 +114,7 @@ export function mountDesktop(
       ...placeOf({ kind: 'shell', process }),
       onFocus: view.focus,
       onClose: () => {
+        view.dispose();
         processes.delete(process);
         if (win) shells.delete(win);
       },

@@ -340,3 +340,23 @@ describe('date', () => {
     expect(run('date')).toMatch(/^\w+day \d\d-\w{3}-\d\d \d\d:\d\d:\d\d$/);
   });
 });
+
+describe('run', () => {
+  it('hands the program, its absolute path and its arguments to the window system', () => {
+    const started: unknown[] = [];
+    const hosted = new Shell(fs, { host: { runProgram: (...all) => started.push(all) } });
+    fs.makeDir('RAM:Box');
+    fs.writeFile('RAM:Box/Hello.js', "print('hi')");
+    expect(hosted.run('cd RAM:Box').ok).toBe(true);
+    expect(hosted.run('run hello.js one "two words"')).toMatchObject({ ok: true, output: '' });
+    expect(started).toEqual([['RAM:Box/hello.js', "print('hi')", ['one', 'two words']]]);
+  });
+
+  it('fails without a window system, without a name and for a missing file', () => {
+    fs.writeFile('RAM:Hello.js', '');
+    expect(fail('run RAM:Hello.js')).toContain('No window system');
+    const hosted = new Shell(fs, { host: { runProgram: () => {} } });
+    expect(hosted.run('run').ok).toBe(false);
+    expect(hosted.run('run RAM:Nothing.js').ok).toBe(false);
+  });
+});

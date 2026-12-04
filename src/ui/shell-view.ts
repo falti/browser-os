@@ -1,4 +1,4 @@
-import { History, type Shell } from '../shell';
+import { History, ShellError, type Shell } from '../shell';
 
 const TEMPLATE = `<div class="shell-view__log" role="log" aria-label="Shell output"></div><div class="shell-view__line"><span class="shell__prompt"></span><input class="shell-view__input" aria-label="Command line" autocomplete="off" autocapitalize="off" spellcheck="false"></div>`;
 
@@ -14,7 +14,27 @@ export interface ShellView {
   focus(): void;
   /** Runs a line as if typed, but without echoing it; only its output shows. */
   run(line: string): void;
+  /**
+   * Gives the window to a program until it ends: what it prints shows as it comes, the
+   * command line answers its questions, and Ctrl+C stops it. `start` gets the window's side
+   * of that and returns the means to stop the program. Throws ShellError if one is running.
+   */
+  runProgram(start: (io: ProgramIO) => { kill(reason?: string): void }): void;
+  /** Stops a running program; call when the window closes. */
+  dispose(): void;
 }
+
+/** What a Shell window offers the program running in it. */
+export interface ProgramIO {
+  print(text: string): void;
+  /** Shows `prompt` on the command line and resolves with the line the user enters. */
+  input(prompt: string): Promise<string>;
+  /** Tell the window the program is over; with a text, it is shown as the reason. */
+  exit(error?: string): void;
+}
+
+/** How many rows of output the window keeps while a program prints. */
+const MAX_ROWS = 2000;
 
 /** The inside of a Shell window, driving one Shell. */
 export function createShellView(shell: Shell, options: ShellViewOptions = {}): ShellView {
@@ -40,6 +60,16 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
     return el;
   };
 
+  /** The running program, if any, and the question it waits for an answer to. */
+  let program: { kill(reason?: string): void } | null = null;
+  let answer: ((line: string) => void) | null = null;
+
+  const showPrompt = () => {
+    prompt.textContent = program ? '' : shell.prompt;
+    input.setAttribute('aria-label', program ? 'Program input' : 'Command line');
+    element.scrollTop = element.scrollHeight;
+  };
+
   const run = (line: string) => {
     const result = shell.run(line);
     if (result.clear) log.replaceChildren();
@@ -47,12 +77,59 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
       const row = append(result.output);
       if (!result.ok) row.className = 'shell-view__error';
     }
-    prompt.textContent = shell.prompt;
-    element.scrollTop = element.scrollHeight;
+    showPrompt();
     options.onCommand?.();
   };
 
+  const runProgram: ShellView['runProgram'] = (start) => {
+    if (program) throw new ShellError('A program is already running in this Shell');
+    let over = false;
+    const mine = start({
+      print: (text) => {
+        if (over) return;
+        append(text);
+        // A program may print without end; the window keeps the newest part.
+        while (log.childElementCount > MAX_ROWS) log.firstElementChild!.remove();
+        element.scrollTop = element.scrollHeight;
+      },
+      input: (question) =>
+        new Promise((resolve) => {
+          if (over) return;
+          prompt.textContent = question;
+          answer = resolve;
+          element.scrollTop = element.scrollHeight;
+        }),
+      exit: (error) => {
+        if (over) return;
+        over = true;
+        program = null;
+        answer = null;
+        if (error !== undefined) append(error).className = 'shell-view__error';
+        showPrompt();
+        options.onCommand?.();
+      },
+    });
+    if (!over) program = mine;
+    showPrompt();
+  };
+
   input.addEventListener('keydown', (event) => {
+    if (program) {
+      // The command line belongs to the program: Enter answers its question, Ctrl+C stops it.
+      if (event.key === 'Enter' && answer) {
+        const line = input.value;
+        append(span('shell__prompt', prompt.textContent ?? ''), span('shell__in', line));
+        input.value = '';
+        prompt.textContent = '';
+        const resolve = answer;
+        answer = null;
+        resolve(line);
+      } else if (event.ctrlKey && (event.code === 'KeyC' || event.key.toLowerCase() === 'c')) {
+        event.preventDefault();
+        program.kill('*** Break');
+      }
+      return;
+    }
     if (event.key === 'Enter') {
       const line = input.value;
       append(span('shell__prompt', shell.prompt), span('shell__in', line));
@@ -71,6 +148,6 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
     if (getSelection()?.isCollapsed) input.focus();
   });
 
-  prompt.textContent = shell.prompt;
-  return { element, focus: () => input.focus(), run };
+  showPrompt();
+  return { element, focus: () => input.focus(), run, runProgram, dispose: () => program?.kill('Shell closed') };
 }
