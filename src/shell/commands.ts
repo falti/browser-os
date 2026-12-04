@@ -306,7 +306,12 @@ export const COMMANDS = new Map<string, Command>(
       summary: 'Run the commands in a script file',
       run(ctx, args) {
         const [name] = expect(args, 1, 1) as [string];
-        return ctx.runScript(ctx.fs.readFile(resolvePath(name, ctx.cwd)));
+        const path = resolvePath(name, ctx.cwd);
+        // The bytes of a program read as text are no commands.
+        if (ctx.fs.stat(path).binary) {
+          throw new ShellError(`execute: ${name} is not a script${/\.wasm$/i.test(name) ? `. To start a program: run ${name}` : ''}`);
+        }
+        return ctx.runScript(ctx.fs.readFile(path));
       },
     },
 

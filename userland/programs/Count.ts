@@ -1,6 +1,7 @@
 // Count: the lines, words and bytes of files.   run Projects/Count.wasm <file> ...
+// Started without a file, as by a double click, it asks for one.
 import {
-  args, close, eprintln, errorText, exit, lastError, open, println, read, MODE_READ, RETURN_FAIL,
+  args, close, eprintln, errorText, exit, lastError, open, print, println, read, readLine, MODE_READ, RETURN_FAIL,
 } from "sys";
 
 const BUFFER_SIZE: i32 = 16384;
@@ -8,8 +9,10 @@ const BUFFER_SIZE: i32 = 16384;
 function main(): void {
   const argv = args();
   if (argv.length < 2) {
-    eprintln("Usage: Count <file> ...");
-    exit(RETURN_FAIL);
+    print("Count which file? ");
+    const name = readLine().trim();
+    if (name == "") return;
+    argv.push(name);
   }
   const buffer = heap.alloc(BUFFER_SIZE);
   for (let i = 1; i < argv.length; i++) {

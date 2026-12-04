@@ -154,6 +154,18 @@ export class Shell {
     }
   }
 
+  /** For a line that names a program as if it were a command: how a program is started. */
+  private programHint(name: string): string {
+    try {
+      if (/.\.(js|wasm)$/i.test(name) && this.fs.stat(resolvePath(name, this.cwd)).type === 'file') {
+        return `. To start a program: run ${name}`;
+      }
+    } catch (e) {
+      if (!(e instanceof FsError)) throw e;
+    }
+    return '';
+  }
+
   /** `depth` counts the scripts this line is nested in. */
   private runAt(line: string, depth: number): ShellResult {
     const lines: string[] = [];
@@ -169,7 +181,7 @@ export class Shell {
 
       const name = first.text.toLowerCase();
       const command = COMMANDS.get(ALIASES.get(name) ?? name);
-      if (!command) throw new ShellError(`${first.text}: Unknown command`);
+      if (!command) throw new ShellError(`${first.text}: Unknown command${this.programHint(first.text)}`);
 
       const shell = this;
       const ctx: CommandContext = {

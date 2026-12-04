@@ -64,6 +64,13 @@ describe('a WebAssembly program', () => {
     expect(printed).toEqual(['      2       4      19  Notes', '      1       3       5  RAM:Box/blob']);
   });
 
+  it('asks for a file when it is started without one, as by a double click', async () => {
+    fs.writeFile('RAM:Box/Ada', 'x y\n');
+    expect(await run(count)).toBeUndefined();
+    expect(asked).toEqual(['Count which file? ']);
+    expect(printed).toEqual(['      1       2       4  Ada']);
+  });
+
   it('fails with its return code, after printing why', async () => {
     expect(await run(count, ['Nothing'], nodeSandbox(), 'RAM:Box/Count.wasm')).toBe('Count.wasm failed returncode 20');
     expect(printed).toEqual(["Count: can't open Nothing: object not found"]);
@@ -114,6 +121,20 @@ describe('the Shell', () => {
     fs.writeFile('RAM:Box/p.js', 'print(1)');
     expect(shell.run('run p.js').ok).toBe(true);
     expect(started).toEqual([hello, 'print(1)']);
+  });
+
+  it('says how a program is started when it is named like a command or a script', () => {
+    fs.writeBytes('RAM:Box/Hello.wasm', hello);
+    fs.writeBytes('RAM:Box/blob', Uint8Array.of(0, 255));
+    const shell = new Shell(fs, { cwd: 'RAM:Box' });
+    expect(shell.run('Hello.wasm')).toMatchObject({ ok: false, output: 'Hello.wasm: Unknown command. To start a program: run Hello.wasm' });
+    expect(shell.run('Missing.wasm')).toMatchObject({ ok: false, output: 'Missing.wasm: Unknown command' });
+    expect(shell.run('Notes')).toMatchObject({ ok: false, output: 'Notes: Unknown command' });
+    expect(shell.run('execute Hello.wasm')).toMatchObject({
+      ok: false,
+      output: 'execute: Hello.wasm is not a script. To start a program: run Hello.wasm',
+    });
+    expect(shell.run('execute blob')).toMatchObject({ ok: false, output: 'execute: blob is not a script' });
   });
 
   it('does not open a binary file in the editor', () => {
