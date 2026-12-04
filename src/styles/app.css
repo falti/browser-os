@@ -1,0 +1,83 @@
+/* Browser OS layout on top of the Workbench Retro design system (bundle.css stays unmodified). */
+html,
+body {
+  height: 100%;
+}
+
+body {
+  padding: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.desktop {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.desktop__area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.shell-window {
+  position: absolute;
+  left: 48px;
+  top: 32px;
+  width: min(720px, calc(100% - 96px));
+  height: min(440px, calc(100% - 64px));
+}
+
+.shell-window .window__body {
+  min-height: 0;
+}
+
+.shell-window__screen {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  cursor: text;
+  white-space: normal; /* .shell is "pre"; only the rows below keep their blanks */
+}
+
+.shell-window__log,
+.shell-window__line {
+  white-space: pre;
+}
+
+.shell-window__line {
+  display: flex;
+}
+
+.shell-window__input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  caret-color: var(--accent);
+  caret-shape: block;
+}
+
+/* The block caret shows the focus; the dotted outline would cut through the line above. */
+.shell-window__input:focus-visible {
+  outline: none;
+}
+
+.shell-window__error {
+  font-weight: 700;
+}
+
+@media (max-width: 767px) {
+  .shell-window {
+    left: 8px;
+    top: 8px;
+    width: calc(100% - 16px);
+    height: calc(100% - 16px);
+  }
+}

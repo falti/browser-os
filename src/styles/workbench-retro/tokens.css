@@ -1,0 +1,28 @@
+/* Workbench Retro tokens, from the design system's tokens.json. bundle.css reads these. */
+@font-face {
+  font-family: Unifont;
+  src: url('./fonts/Unifont-Regular.woff') format('woff');
+  font-weight: 400;
+  font-display: block;
+}
+
+:root {
+  --bg: #a8a8a8;
+  --surface: #ffffff;
+  --surface-2: #d4d4d4;
+  --hover: #e0e0e0;
+  --text: #000000;
+  --text-muted: #4a4a4a;
+  --primary: #0055aa;
+  --on-primary: #ffffff;
+  --accent: #ff8800;
+  --on-accent: #000000;
+  --titlebar: var(--primary);
+  --bevel-light: #ffffff;
+  --bevel-dark: #555555;
+  --bevel-out: inset 2px 2px 0 var(--bevel-light), inset -2px -2px 0 var(--bevel-dark);
+  --bevel-in: inset -2px -2px 0 var(--bevel-light), inset 2px 2px 0 var(--bevel-dark);
+  --font-display: Unifont, 'Topaz New', monospace;
+  --font-body: Unifont, 'Topaz New', 'Courier New', monospace;
+  --font-mono: Unifont, 'Topaz New', 'Courier New', monospace;
+}
