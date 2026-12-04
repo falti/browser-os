@@ -2,7 +2,16 @@
 
 A sandbox operating system like Commodore Amiga Workbench that lives in the browser.
 
-Try it: https://falti.github.io/browser-os/ (published from `main` by a GitHub Action).
+**Try it live: https://falti.github.io/browser-os/** (published from `main` by a GitHub Action; everything is kept in your own browser).
+
+![The desktop: disk icons, a drawer window and a Shell](docs/screenshots/desktop.png)
+
+| | |
+|---|---|
+| ![The text editor with a TypeScript source in colours, and the Shell compiling and running it](docs/screenshots/editor.png) | ![The hex editor on a WebAssembly program, with the listing of its instructions below the bytes](docs/screenshots/hex-editor.png) |
+| Write a program, compile it and run it, all inside the system. | The hex editor shows what the bytes of a program mean. |
+| ![The Tracker playing a song on four channels](docs/screenshots/tracker.png) | |
+| A four-channel music tracker, written by hand in WebAssembly text. | |
 
 ## Programs
 
