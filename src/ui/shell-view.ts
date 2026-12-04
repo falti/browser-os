@@ -1,4 +1,4 @@
-import { History, ShellError, type Shell } from '../shell';
+import { History, ShellError, type Shell, type ShellResult } from '../shell';
 
 const TEMPLATE = `<div class="shell-view__log" role="log" aria-label="Shell output"></div><div class="shell-view__line"><span class="shell__prompt"></span><input class="shell-view__input" aria-label="Command line" autocomplete="off" autocapitalize="off" spellcheck="false"></div>`;
 
@@ -70,9 +70,7 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
     element.scrollTop = element.scrollHeight;
   };
 
-  const run = (line: string, echo = false) => {
-    if (echo) append(span('shell__prompt', shell.prompt), span('shell__in', line));
-    const result = shell.run(line);
+  const show = (result: ShellResult) => {
     if (result.clear) log.replaceChildren();
     if (result.output) {
       const row = append(result.output);
@@ -80,6 +78,11 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
     }
     showPrompt();
     options.onCommand?.();
+  };
+
+  const run = (line: string, echo = false) => {
+    if (echo) append(span('shell__prompt', shell.prompt), span('shell__in', line));
+    show(shell.run(line));
   };
 
   const runProgram: ShellView['runProgram'] = (start) => {
@@ -106,8 +109,8 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
         program = null;
         answer = null;
         if (error !== undefined) append(error).className = 'shell-view__error';
-        showPrompt();
-        options.onCommand?.();
+        // A script that waited for the program goes on now, or stops if the program failed.
+        show(shell.resume(error !== undefined));
       },
     });
     if (!over) program = mine;

@@ -26,6 +26,20 @@ export interface ShellOptions {
 
 const MAX_SCRIPT_DEPTH = 8;
 
+/** Where the output of script lines goes. */
+interface Sink {
+  print(text: string): void;
+  clear(): void;
+}
+
+/** A script that waits for a program: its lines, and the one it goes on with. */
+interface Suspended {
+  lines: string[];
+  /** Index of the next line to run; as a number from 1 it is the line that started the program. */
+  next: number;
+  depth: number;
+}
+
 interface Redirect {
   path: string;
   append: boolean;
@@ -41,6 +55,10 @@ export class Shell {
   private readonly host: ShellHost;
   private readonly now: () => number;
   private readonly log: SysLog | undefined;
+  /** True from the start of a program by `run` until resume() says it has ended. */
+  private waiting = false;
+  /** The scripts that wait for that program, innermost first. */
+  private suspended: Suspended[] = [];
 
   constructor(
     readonly fs: FileSystem,
@@ -59,6 +77,68 @@ export class Shell {
 
   run(line: string): ShellResult {
     return this.runAt(line, 0);
+  }
+
+  /** True while a program started by `run` is running; resume() ends that. */
+  get busy(): boolean {
+    return this.waiting;
+  }
+
+  /**
+   * To be called when the program started by `run` has ended. Scripts that waited for it go
+   * on with their next lines, and the result is what those print; a script may start another
+   * program and wait again. With `failed` (the program ended with an error or was stopped)
+   * the scripts stop there instead, as after any failing line.
+   */
+  resume(failed = false): ShellResult {
+    const frames = this.suspended;
+    this.suspended = [];
+    this.waiting = false;
+    const lines: string[] = [];
+    let clear = false;
+    const sink: Sink = {
+      print: (text) => lines.push(text),
+      clear: () => {
+        lines.length = 0;
+        clear = true;
+      },
+    };
+    let ok = !failed;
+    for (const [i, frame] of frames.entries()) {
+      if (!ok) {
+        sink.print(`Script stopped at line ${frame.next}`);
+        continue;
+      }
+      ok = this.runLines(frame.lines, frame.next, frame.depth, sink);
+      if (this.waiting) {
+        // Waiting again: the scripts further out wait behind what was just suspended.
+        this.suspended.push(...frames.slice(i + 1));
+        break;
+      }
+    }
+    return { output: lines.join('\n'), ok, clear };
+  }
+
+  /**
+   * Runs the lines of a script from `start` on and stops at the first that fails. A line
+   * that starts a program suspends the script: the rest is kept for resume().
+   */
+  private runLines(lines: string[], start: number, depth: number, out: Sink): boolean {
+    for (let i = start; i < lines.length; i++) {
+      const waited = this.waiting;
+      const result = this.runAt(lines[i]!, depth);
+      if (result.clear) out.clear();
+      if (result.output) out.print(result.output);
+      if (!result.ok) {
+        out.print(`Script stopped at line ${i + 1}`);
+        return false;
+      }
+      if (this.waiting && !waited) {
+        this.suspended.push({ lines, next: i + 1, depth });
+        return true;
+      }
+    }
+    return true;
   }
 
   /** `depth` counts the scripts this line is nested in. */
@@ -97,16 +177,19 @@ export class Shell {
         },
         runScript: (text) => {
           if (depth >= MAX_SCRIPT_DEPTH) throw new ShellError('Too many nested scripts');
-          for (const [i, scriptLine] of text.split('\n').entries()) {
-            const result = this.runAt(scriptLine, depth + 1);
-            if (result.clear) ctx.clear();
-            if (result.output) lines.push(result.output);
-            if (!result.ok) {
-              lines.push(`Script stopped at line ${i + 1}`);
-              return false;
-            }
+          return this.runLines(text.split('\n'), 0, depth + 1, ctx);
+        },
+        runProgram: (path, source, programArgs) => {
+          if (!this.host.runProgram) throw new ShellError('run: No window system');
+          if (this.waiting) throw new ShellError('run: A program is already running in this Shell');
+          // Set first: a program may be over before the host returns.
+          this.waiting = true;
+          try {
+            this.host.runProgram(path, source, programArgs);
+          } catch (e) {
+            this.waiting = false;
+            throw e;
           }
-          return true;
         },
       };
       const ok = command.run(ctx, args) !== false;

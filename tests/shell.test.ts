@@ -360,3 +360,87 @@ describe('run', () => {
     expect(hosted.run('run RAM:Nothing.js').ok).toBe(false);
   });
 });
+
+describe('a script that starts programs', () => {
+  let started: string[];
+  let hosted: Shell;
+
+  beforeEach(() => {
+    started = [];
+    hosted = new Shell(fs, { host: { runProgram: (path, _source, args) => started.push([path, ...args].join(' ')) } });
+    fs.writeFile('RAM:a.js', '');
+    fs.writeFile('RAM:b.js', '');
+  });
+
+  it('waits at the run line and goes on when the program has ended', () => {
+    fs.writeFile('RAM:script', 'echo one\nrun RAM:a.js x\necho two\necho three');
+    expect(hosted.run('execute RAM:script')).toEqual({ output: 'one', ok: true, clear: false });
+    expect(hosted.busy).toBe(true);
+    expect(started).toEqual(['RAM:a.js x']);
+    expect(hosted.resume()).toEqual({ output: 'two\nthree', ok: true, clear: false });
+    expect(hosted.busy).toBe(false);
+  });
+
+  it('runs one program after the other', () => {
+    fs.writeFile('RAM:script', 'run RAM:a.js\nrun RAM:b.js\necho end');
+    expect(hosted.run('execute RAM:script').output).toBe('');
+    expect(started).toEqual(['RAM:a.js']);
+    expect(hosted.resume().output).toBe('');
+    expect(started).toEqual(['RAM:a.js', 'RAM:b.js']);
+    expect(hosted.busy).toBe(true);
+    expect(hosted.resume().output).toBe('end');
+    expect(hosted.busy).toBe(false);
+  });
+
+  it('stops where the program failed or was stopped', () => {
+    fs.writeFile('RAM:script', 'echo one\nrun RAM:a.js\necho never');
+    hosted.run('execute RAM:script');
+    expect(hosted.resume(true)).toEqual({ output: 'Script stopped at line 2', ok: false, clear: false });
+    expect(hosted.busy).toBe(false);
+    expect(hosted.resume().output).toBe('');
+  });
+
+  it('keeps the scripts around a nested one waiting too', () => {
+    fs.writeFile('RAM:inner', 'echo in\nrun RAM:a.js\necho in again');
+    fs.writeFile('RAM:outer', 'echo out\nexecute RAM:inner\necho out again\nrun RAM:b.js\necho end');
+    expect(hosted.run('execute RAM:outer').output).toBe('out\nin');
+    expect(hosted.resume().output).toBe('in again\nout again');
+    expect(started).toEqual(['RAM:a.js', 'RAM:b.js']);
+    expect(hosted.resume().output).toBe('end');
+
+    hosted.run('execute RAM:outer');
+    expect(hosted.resume(true).output).toBe('Script stopped at line 2\nScript stopped at line 2');
+    expect(hosted.busy).toBe(false);
+  });
+
+  it('goes on at once when the program is over before the host returns', () => {
+    const quick: Shell = new Shell(fs, { host: { runProgram: () => void quick.resume() } });
+    fs.writeFile('RAM:script', 'run RAM:a.js\necho after');
+    expect(quick.run('execute RAM:script')).toMatchObject({ output: 'after', ok: true });
+    expect(quick.busy).toBe(false);
+  });
+
+  it('refuses a second program while one runs, and leaves the waiting script alone', () => {
+    fs.writeFile('RAM:script', 'run RAM:a.js\necho after');
+    hosted.run('execute RAM:script');
+    // What the running program may ask through its system call:
+    expect(hosted.run('run RAM:b.js')).toMatchObject({ ok: false, output: expect.stringContaining('already running') });
+    fs.writeFile('RAM:other', 'echo x\necho y');
+    expect(hosted.run('execute RAM:other').output).toBe('x\ny');
+    expect(started).toEqual(['RAM:a.js']);
+    expect(hosted.resume().output).toBe('after');
+  });
+
+  it('is not left waiting when the program could not be started', () => {
+    const broken = new Shell(fs, {
+      host: {
+        runProgram: () => {
+          throw new ShellError('No room');
+        },
+      },
+    });
+    fs.writeFile('RAM:script', 'run RAM:a.js\necho never');
+    expect(broken.run('execute RAM:script').output).toBe('No room\nScript stopped at line 1');
+    expect(broken.busy).toBe(false);
+  });
+});

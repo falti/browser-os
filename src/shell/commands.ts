@@ -22,6 +22,7 @@ export interface ShellHost {
   /**
    * Starts a JavaScript program in this Shell's window. `path` is absolute, `source` the
    * program's text, `args` the words after its name. Returns at once; the program runs on.
+   * When it has ended, the host must call the Shell's resume().
    */
   runProgram?(path: string, source: string, args: string[]): void;
 }
@@ -42,6 +43,11 @@ export interface CommandContext {
   now(): number;
   /** Runs each line of `text` as a command and stops at the first that fails. False if one did. */
   runScript(text: string): boolean;
+  /**
+   * Starts a JavaScript program in the Shell's window and returns at once. A script that
+   * does this waits there until the program has ended.
+   */
+  runProgram(path: string, source: string, args: string[]): void;
 }
 
 export interface Command {
@@ -312,9 +318,8 @@ export const COMMANDS = new Map<string, Command>(
       summary: 'Run a JavaScript program; Ctrl+C stops it',
       run(ctx, args) {
         const [name, ...rest] = expect(args, 1);
-        if (!ctx.host.runProgram) throw new ShellError('run: No window system');
         const path = resolvePath(name!, ctx.cwd);
-        ctx.host.runProgram(path, ctx.fs.readFile(path), rest);
+        ctx.runProgram(path, ctx.fs.readFile(path), rest);
       },
     },
 
