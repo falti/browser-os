@@ -1,4 +1,4 @@
-import { formatPath, parsePath, type FileSystem } from '../fs';
+import { formatPath, isInside, parsePath, type FileSystem } from '../fs';
 
 /** What a drawer window shows for one thing in the drawer. */
 export interface DrawerEntry {
@@ -46,4 +46,32 @@ export function listDrawer(fs: FileSystem, path: string): DrawerEntry[] {
     kind: stat.type === 'dir' ? 'drawer' : 'file',
   }));
   return [...entries.filter((e) => e.kind === 'drawer'), ...entries.filter((e) => e.kind === 'file')];
+}
+
+/** What dropping an icon on a drawer does. */
+export type DropAction =
+  | { kind: 'none' }
+  | { kind: 'refuse'; why: string }
+  /** `to` is the path the file or drawer gets. */
+  | { kind: 'move' | 'copy'; to: string };
+
+/**
+ * Decides what dropping `source` on the drawer `drawer` means, as on the Amiga: within a
+ * disk the thing moves, onto another disk it is copied. Dropping it where it is does nothing.
+ */
+export function dropAction(source: string, drawer: string): DropAction {
+  const home = parentPath(source);
+  if (home === null) return { kind: 'refuse', why: 'A disk cannot be put into a drawer' };
+  if (isInside(drawer, source)) return { kind: 'refuse', why: 'A drawer cannot be put into itself' };
+  if (samePath(home, drawer)) return { kind: 'none' };
+  const sameDisk = parsePath(source).volume.toLowerCase() === parsePath(drawer).volume.toLowerCase();
+  return { kind: sameDisk ? 'move' : 'copy', to: childPath(drawer, baseName(source)) };
+}
+
+/** Where `path` is after `from` was moved or renamed to `to`; unchanged if it was not inside. */
+export function movedPath(path: string, from: string, to: string): string {
+  if (!isInside(path, from)) return path;
+  const target = parsePath(to);
+  const below = parsePath(path).parts.slice(parsePath(from).parts.length);
+  return formatPath({ volume: target.volume, parts: [...target.parts, ...below] });
 }

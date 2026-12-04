@@ -60,6 +60,8 @@ export function createIcon(target: IconTarget, selection: IconSelection): HTMLBu
   icon.title = 'Double-click to open';
   icon.innerHTML = `<svg viewBox="0 0 24 20" aria-hidden="true">${GLYPHS[target.kind]}</svg><span class="wb-icon__label"></span>`;
   icon.querySelector('.wb-icon__label')!.textContent = target.label;
+  // Disks and drawers take icons dropped on them (see icon-drag.ts).
+  if (target.path !== undefined && target.kind !== 'file') icon.dataset.dropPath = target.path;
 
   let pointerType = 'mouse';
   icon.addEventListener('pointerdown', (event) => {

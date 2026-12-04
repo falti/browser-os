@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { FileSystem, Volume } from '../src/fs';
 import { MemoryBackend } from '../src/storage/backend';
-import { baseName, childPath, listDrawer, nameProblem, parentPath, samePath } from '../src/ui/drawer-model';
+import {
+  baseName,
+  childPath,
+  dropAction,
+  listDrawer,
+  movedPath,
+  nameProblem,
+  parentPath,
+  samePath,
+} from '../src/ui/drawer-model';
 
 describe('drawer paths', () => {
   it('builds the path of something in a drawer', () => {
@@ -58,5 +67,37 @@ describe('listDrawer', () => {
 
   it('throws for a drawer that is not there', () => {
     expect(() => listDrawer(fs, 'Work:Nowhere')).toThrow();
+  });
+});
+
+describe('dropAction', () => {
+  it('moves within a disk and copies onto another', () => {
+    expect(dropAction('Work:Notes.txt', 'Work:Projects')).toEqual({ kind: 'move', to: 'Work:Projects/Notes.txt' });
+    expect(dropAction('Work:Projects/Notes.txt', 'work:')).toEqual({ kind: 'move', to: 'work:Notes.txt' });
+    expect(dropAction('Work:Projects', 'RAM:')).toEqual({ kind: 'copy', to: 'RAM:Projects' });
+  });
+
+  it('does nothing when the icon is dropped where it already is', () => {
+    expect(dropAction('Work:Projects/Notes.txt', 'work:projects')).toEqual({ kind: 'none' });
+    expect(dropAction('Work:Notes.txt', 'Work:')).toEqual({ kind: 'none' });
+  });
+
+  it('refuses to put a drawer into itself or below itself, and to move a disk', () => {
+    expect(dropAction('Work:Projects', 'Work:Projects').kind).toBe('refuse');
+    expect(dropAction('Work:Projects', 'Work:projects/Deep/Deeper').kind).toBe('refuse');
+    expect(dropAction('Work:', 'RAM:').kind).toBe('refuse');
+    expect(dropAction('Work:Pro', 'Work:Projects').kind).toBe('move');
+  });
+});
+
+describe('movedPath', () => {
+  it('follows a moved file, and files in a moved drawer', () => {
+    expect(movedPath('Work:a/Notes', 'Work:a/Notes', 'Work:b/Notes')).toBe('Work:b/Notes');
+    expect(movedPath('Work:a/Deep/Notes', 'work:A', 'Work:b/New')).toBe('Work:b/New/Deep/Notes');
+  });
+
+  it('leaves other paths alone', () => {
+    expect(movedPath('Work:ab/Notes', 'Work:a', 'Work:c')).toBe('Work:ab/Notes');
+    expect(movedPath('RAM:a/Notes', 'Work:a', 'Work:c')).toBe('RAM:a/Notes');
   });
 });

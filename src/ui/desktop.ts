@@ -2,7 +2,16 @@ import { FsError, resolvePath, type FileSystem } from '../fs';
 import { STARTUP_SEQUENCE } from '../seed';
 import { Shell, ShellError } from '../shell';
 import { createAboutView } from './about';
-import { baseName, childPath, nameProblem, parentPath, samePath, type DrawerEntry } from './drawer-model';
+import {
+  baseName,
+  childPath,
+  dropAction,
+  movedPath,
+  nameProblem,
+  parentPath,
+  samePath,
+  type DrawerEntry,
+} from './drawer-model';
 import { createDrawerView, type DrawerView } from './drawer-view';
 import { createEditorView, type EditorView } from './editor';
 import { createIcon, IconSelection } from './icon';
@@ -136,7 +145,7 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
           return;
         }
       }
-      const view = createDrawerView(fs, real, selection, openEntry);
+      const view = createDrawerView(fs, real, selection, { onOpen: openEntry, onDrop: dropEntry });
       const win = windows.open({
         title: real,
         content: view.element,
@@ -268,6 +277,36 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
     else openEditor(entry.path);
   }
 
+  /** After a move or rename, open editors follow their files. */
+  const relocate = (from: string, to: string) => {
+    for (const [win, editor] of editors) {
+      if (editor.path === null) continue;
+      editor.path = movedPath(editor.path, from, to);
+      win.setTitle(editorTitle(editor));
+    }
+  };
+
+  /** An icon was dropped on a drawer or disk: move it there, or copy it if that is another disk. */
+  function dropEntry(entry: DrawerEntry, drawer: string): void {
+    attempt(() => {
+      const action = dropAction(entry.path, drawer);
+      if (action.kind === 'none') return;
+      if (action.kind === 'refuse') {
+        tell('Workbench', action.why);
+        return;
+      }
+      if (fs.exists(action.to)) throw new FsError('exists', action.to);
+      if (action.kind === 'move') {
+        fs.rename(entry.path, action.to);
+        relocate(entry.path, action.to);
+      } else {
+        fs.copy(entry.path, action.to, { recursive: true });
+      }
+      selection.clear();
+    });
+    update();
+  }
+
   /** The drawer in the active window, if that is a drawer window. */
   const activeDrawer = () => {
     const win = windows.activeWindow;
@@ -304,7 +343,13 @@ export function mountDesktop(root: HTMLElement, fs: FileSystem): void {
       text: `New name for "${entry.label}"`,
       value: entry.label,
       cancel: 'Cancel',
-      onOk: (name) => nameProblem(name) ?? fs.rename(entry.path, childPath(parentPath(entry.path)!, name.trim())),
+      onOk: (name) => {
+        const problem = nameProblem(name);
+        if (problem) return problem;
+        const to = childPath(parentPath(entry.path)!, name.trim());
+        fs.rename(entry.path, to);
+        relocate(entry.path, to);
+      },
     });
   };
 

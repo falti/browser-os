@@ -1,6 +1,7 @@
 import type { FileSystem } from '../fs';
 import { listDrawer, samePath, type DrawerEntry } from './drawer-model';
 import { createIcon, type IconSelection } from './icon';
+import { makeDraggable } from './icon-drag';
 
 export interface DrawerView {
   readonly element: HTMLElement;
@@ -11,16 +12,26 @@ export interface DrawerView {
   refresh(): boolean;
 }
 
-/** The inside of a drawer window: one icon for each drawer and file in `path`. */
+export interface DrawerHandlers {
+  onOpen(entry: DrawerEntry): void;
+  /** An icon of this drawer was dragged onto the drawer or disk `target`. */
+  onDrop(entry: DrawerEntry, target: string): void;
+}
+
+/**
+ * The inside of a drawer window: one icon for each drawer and file in `path`. The icons can
+ * be dragged, and the view takes icons dropped on it.
+ */
 export function createDrawerView(
   fs: FileSystem,
   path: string,
   selection: IconSelection,
-  onOpen: (entry: DrawerEntry) => void,
+  handlers: DrawerHandlers,
 ): DrawerView {
   const element = document.createElement('div');
   element.className = 'drawer';
   element.tabIndex = -1;
+  element.dataset.dropPath = path;
   const icons = document.createElement('div');
   icons.className = 'wb-icons';
   element.append(icons);
@@ -55,8 +66,9 @@ export function createDrawerView(
 
     icons.replaceChildren();
     for (const entry of entries) {
-      const target = { kind: entry.kind, label: entry.name, path: entry.path, open: () => onOpen(entry) };
+      const target = { kind: entry.kind, label: entry.name, path: entry.path, open: () => handlers.onOpen(entry) };
       const icon = createIcon(target, selection);
+      makeDraggable(icon, (drawer) => handlers.onDrop(entry, drawer));
       icons.append(icon);
       if (selectedPath !== undefined && samePath(selectedPath, entry.path)) selection.set(icon, target);
     }

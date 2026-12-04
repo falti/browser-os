@@ -229,3 +229,22 @@ body {
 .requester-view .requester__actions {
   margin-top: auto;
 }
+
+/* Dragging icons: the copy that follows the pointer, and the drawer or disk it is over. */
+.wb-icon--ghost {
+  position: fixed;
+  z-index: 1000;
+  margin: 0;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.drawer.drop-target {
+  outline: 2px dotted var(--primary);
+  outline-offset: -4px;
+}
+
+.wb-icon.drop-target .wb-icon__label {
+  background: var(--primary);
+  color: var(--on-primary);
+}
