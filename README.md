@@ -2,6 +2,8 @@
 
 A sandbox operating system like Commodore Amiga Workbench that lives in the browser.
 
+Try it: https://falti.github.io/browser-os/ (published from `main` by a GitHub Action).
+
 ## Programs
 
 Programs are JavaScript or WebAssembly, and both run in the same sandbox: a worker inside a frame that can reach nothing but the system calls of Browser OS.

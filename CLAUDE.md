@@ -89,4 +89,6 @@ Not built yet: for the tracker, real MOD files (they need 31 samples, samples ov
    - Effects: `Cxx` volume, `Fxx` speed, `Dxx` next position, `Bxx` jump. A note that sounds cannot be changed by the sound system, only ended, so there are no slides, vibrato or arpeggio.
    - It uses the core instruction set only, so the hex editor's listing shows all of it. `programs/Tune.js` (a JavaScript program that plays a tune on three channels, one of them a sample it makes itself, or the notes it is given) and `programs/Jingle.tune` (a tune for `play`) are seeded as they are, and `seed.ts` makes `Projects/Chime.8svx`, a bell of 0.7 seconds, by calculation (`chime()`); the build script leaves files that are not `.ts` alone. Disks seeded before a program was added do not get it; Reset to Factory Defaults does.
 
+**Publishing**: `.github/workflows/pages.yml` runs the tests and the build on every push to `main` and publishes `dist/` as the GitHub Pages site (https://falti.github.io/browser-os/). The site lives below the repository's name, so the workflow passes that path to Vite as `--base`; anything that refers to a file of ours by URL must go through Vite (an import, `new URL(..., import.meta.url)`) and never be an absolute path written by hand.
+
 Tests live in `tests/` and run in Node against `MemoryBackend` or a fake `Storage`; they need no browser.
