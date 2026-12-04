@@ -1,3 +1,4 @@
+import { factoryReset } from '../boot';
 import { FsError, resolvePath, type FileSystem } from '../fs';
 import { createSandbox, startProcess } from '../process';
 import { STARTUP_SEQUENCE } from '../seed';
@@ -38,13 +39,15 @@ const MAX_SHELLS = 8;
  * Builds the screen: the title bar with its menus, the desktop with its icons, and the windows
  * that were open the last time, or a first Shell. `store` is where the places of windows are
  * remembered; by default they are forgotten with the page. `log` is the system log the window
- * system and the Shells report to and the System Log window shows.
+ * system and the Shells report to and the System Log window shows. `restart` starts the whole
+ * system again (the page reloads); a factory reset needs it.
  */
 export function mountDesktop(
   root: HTMLElement,
   fs: FileSystem,
   store: StorageBackend = new MemoryBackend(),
   log: SysLog = new SysLog(),
+  restart: () => void = () => {},
 ): void {
   root.className = 'wb-screen desktop';
   root.innerHTML = `
@@ -52,6 +55,8 @@ export function mountDesktop(
     <main class="desktop__area"><div class="wb-icons desktop__icons"></div></main>`;
   const area = root.querySelector<HTMLElement>('.desktop__area')!;
   const memory = new WindowMemory(store);
+  /** True once the store was wiped for a factory reset: nothing is saved or redrawn any more. */
+  let resetting = false;
   /** True while the last session's windows are being opened again; nothing is saved meanwhile. */
   let restoring = true;
   /** The remembered window that is being opened again just now. */
@@ -351,7 +356,7 @@ export function mountDesktop(
 
   // Leaving the page would lose what was typed and not saved.
   window.addEventListener('beforeunload', (event) => {
-    if ([...editors.values()].some(isChanged)) event.preventDefault();
+    if (!resetting && [...editors.values()].some(isChanged)) event.preventDefault();
   });
 
   const drawerHandlers = { onOpen: openEntry, onDrop: dropEntry };
@@ -402,6 +407,24 @@ export function mountDesktop(
       },
     });
     trash = { win, view };
+  };
+
+  /** The store was wiped, here or in another tab: stop touching it and start again. */
+  const startAfresh = () => {
+    resetting = true;
+    restart();
+  };
+
+  const resetSystem = () => {
+    ask('Reset to Factory Defaults', {
+      text: 'Erase every file on System: and Work: and start again as new? This cannot be undone.',
+      ok: 'Reset',
+      cancel: 'Cancel',
+      onOk: () => {
+        factoryReset(store, log);
+        startAfresh();
+      },
+    });
   };
 
   const emptyTrashcan = () => {
@@ -551,6 +574,7 @@ export function mountDesktop(
         { label: 'New Shell', shortcut: 'S', enabled: () => processes.size < MAX_SHELLS, run: openShell },
         { label: 'Empty Trashcan...', enabled: () => listTrash(fs).length > 0, run: emptyTrashcan },
         { label: 'System Log', run: openSysLog },
+        { label: 'Reset to Factory Defaults...', run: resetSystem },
         { label: 'About...', run: openAbout },
       ],
     },
@@ -618,6 +642,7 @@ export function mountDesktop(
 
   /** Brings the screen in line with the disks: the figures in the title bar and the About window, and every open drawer window. */
   function update(): void {
+    if (resetting) return;
     menuBar.setTitle(`Browser OS 0.1   ${fs.volumes().map(diskSummary).join('   ')}`);
     about?.view.refresh();
     // A drawer that was deleted or renamed takes its window with it.
@@ -645,7 +670,7 @@ export function mountDesktop(
 
   /** Stores which windows are open and where, to find them there again after a reload. */
   function remember(): void {
-    if (restoring) return;
+    if (restoring || resetting) return;
     memory.save(
       windows.layout().flatMap(({ window, rect, zoomed }) => {
         const saved = describe(window);
@@ -666,7 +691,11 @@ export function mountDesktop(
     else if (fs.stat(path).type === 'file') openEditor(path);
   };
   // Another tab changed the disks.
-  window.addEventListener('storage', update);
+  window.addEventListener('storage', (event) => {
+    // Another tab reset the system: the disks under this one are gone.
+    if (event.key?.startsWith('bos:seeded:') && event.newValue === null) startAfresh();
+    else update();
+  });
 
   // The desktop's own icons: one for each disk, the Shell and the Trashcan.
   const icons = root.querySelector<HTMLElement>('.desktop__icons')!;

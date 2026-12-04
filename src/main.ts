@@ -16,7 +16,7 @@ window.addEventListener('unhandledrejection', (event) => log.error('js', `Unhand
 // written to it shows in the log.
 const storage = new LoggingBackend(new LocalStorageBackend(), log);
 const fs = createFileSystem(storage, log);
-mountDesktop(document.getElementById('screen')!, fs, storage, log);
+mountDesktop(document.getElementById('screen')!, fs, storage, log, () => location.reload());
 log.info('boot', 'Desktop ready');
 
 // For poking around from the browser console.

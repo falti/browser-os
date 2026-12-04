@@ -26,3 +26,19 @@ export function createFileSystem(persistent: StorageBackend = new LocalStorageBa
   seedVolumes(fs, persistent);
   return fs;
 }
+
+/** Everything Browser OS keeps in a store has a key that starts like this. */
+export const STORAGE_PREFIX = 'bos:';
+
+/**
+ * Back to factory defaults: removes everything Browser OS ever stored (the disks with all
+ * their files, the marks that they were seeded, the remembered windows) and returns how many
+ * keys that were. Keys of others in the same store are left alone. The running system is
+ * without disks afterwards and must be started again; the next start seeds them afresh.
+ */
+export function factoryReset(persistent: StorageBackend, log?: SysLog): number {
+  const keys = persistent.keys(STORAGE_PREFIX);
+  log?.warn('boot', `Factory reset: removing ${keys.length} stored keys`);
+  for (const key of keys) persistent.remove(key);
+  return keys.length;
+}
