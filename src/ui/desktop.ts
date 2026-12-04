@@ -4,13 +4,14 @@ import { createSandbox, startProcess } from '../process';
 import { STARTUP_SEQUENCE } from '../seed';
 import { MemoryBackend, type StorageBackend } from '../storage/backend';
 import { SysLog } from '../syslog';
-import { formatDate, Shell, ShellError } from '../shell';
+import { formatDate, quote, Shell, ShellError } from '../shell';
 import { createAboutView, type AboutView } from './about';
 import { diskSummary } from './disk-usage';
 import {
   baseName,
   childPath,
   dropAction,
+  isProgram,
   duplicate,
   listDrawer,
   movedPath,
@@ -73,9 +74,10 @@ export function mountDesktop(
 
   /**
    * Opens a Shell window, or returns false when there are too many already. `like` asks for
-   * a process number (given if it is free) and a start directory (used if it still exists).
+   * a process number (given if it is free) and a start directory (used if it still exists),
+   * and may name a command line the new Shell runs first, shown as if typed.
    */
-  const openShell = (like: { process?: number; cwd?: string } = {}): boolean => {
+  const openShell = (like: { process?: number; cwd?: string; run?: string } = {}): boolean => {
     if (processes.size >= MAX_SHELLS) return false;
     let process = like.process !== undefined && !processes.has(like.process) ? like.process : 1;
     while (processes.has(process)) process++;
@@ -126,7 +128,17 @@ export function mountDesktop(
     });
     shells.set(win, { shell, process });
     if (fs.exists(STARTUP_SEQUENCE)) view.run(`execute "${STARTUP_SEQUENCE}"`);
+    if (like.run !== undefined) view.run(like.run, true);
     return true;
+  };
+
+  /**
+   * Starts a program the Workbench way: in a Shell window of its own, whose directory is the
+   * drawer the program lies in. The Shell stays when the program has ended.
+   */
+  const runProgramFile = (path: string) => {
+    const started = openShell({ cwd: parentPath(path) ?? undefined, run: `run ${quote(baseName(path))}` });
+    if (!started) tell('Run', `Too many Shells are open to start ${baseName(path)}. Close one and try again.`);
   };
 
   /** The About window; asking again brings the open one to the front. */
@@ -363,6 +375,7 @@ export function mountDesktop(
 
   function openEntry(entry: DrawerEntry): void {
     if (entry.kind === 'drawer') openDrawer(entry.path);
+    else if (isProgram(entry.name)) runProgramFile(entry.path);
     else openEditor(entry.path);
   }
 
@@ -494,6 +507,9 @@ export function mountDesktop(
       target.path !== undefined && target.kind !== 'disk' ? [{ ...target, path: target.path }] : [],
     );
 
+  /** The selected icons that stand for files, programs included. */
+  const selectedFiles = () => selectedEntries().filter((e) => e.kind === 'file' || e.kind === 'program');
+
   /** The selected icon, if it is the only one and can be renamed. */
   const selectedEntry = () => (selection.size === 1 ? (selectedEntries()[0] ?? null) : null);
 
@@ -553,7 +569,7 @@ export function mountDesktop(
     const what =
       entries.length > 1
         ? `the ${entries.length} selected things, with everything in them`
-        : only.kind === 'file'
+        : only.kind === 'file' || only.kind === 'program'
           ? `"${only.label}"`
           : `the drawer "${only.label}" and everything in it`;
     ask('Delete', {
@@ -609,6 +625,15 @@ export function mountDesktop(
           enabled: () => selection.size > 0,
           run: () => {
             for (const target of selection.targets) target.open();
+          },
+        },
+        {
+          // Opening a program runs it; this is the way to its text.
+          label: 'Edit',
+          shortcut: 'T',
+          enabled: () => selectedFiles().length > 0,
+          run: () => {
+            for (const file of selectedFiles()) openEditor(file.path);
           },
         },
         { label: 'Copy', shortcut: 'C', enabled: () => selectedForCopy().length > 0, run: copySelected },

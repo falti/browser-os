@@ -19,7 +19,8 @@ const SEED: Record<string, Record<string, string | null>> = {
   Work: {
     Projects: null,
     'Projects/Hello.js': [
-      '// A Browser OS program. Start it in a Shell with:  run Projects/Hello.js',
+      '// A Browser OS program. Start it with a double click on its icon, or in a Shell',
+      '// with:  run Projects/Hello.js   (Edit in the Icons menu opens this text.)',
       '//',
       '// Programs are JavaScript. Besides the language they have only the system calls:',
       '//   print(text)                 show a line',

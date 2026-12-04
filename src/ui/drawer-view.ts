@@ -1,4 +1,4 @@
-import { samePath, type DrawerEntry } from './drawer-model';
+import { isProgram, samePath, type DrawerEntry } from './drawer-model';
 import { createIcon, type IconKind, type IconSelection } from './icon';
 import { makeDraggable } from './icon-drag';
 import { enableLasso, type LassoItem } from './lasso';
@@ -85,7 +85,7 @@ export function createDrawerView(
 
     icons.replaceChildren();
     items = entries.map((entry) => {
-      const kind: IconKind = isTrashDrawer(entry.path) ? 'trash' : entry.kind;
+      const kind: IconKind = isTrashDrawer(entry.path) ? 'trash' : entry.kind === 'file' && isProgram(entry.name) ? 'program' : entry.kind;
       const target = { kind, label: entry.name, path: entry.path, open: () => handlers.onOpen(entry) };
       const icon = createIcon(target, selection);
       makeDraggable(

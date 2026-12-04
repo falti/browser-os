@@ -5,6 +5,7 @@ import {
   baseName,
   childPath,
   dropAction,
+  isProgram,
   duplicate,
   listDrawer,
   movedPath,
@@ -133,5 +134,16 @@ describe('copying', () => {
     expect(duplicate(fs, 'Work:Box')).toBe('Work:Copy of Box');
     expect(fs.readDir('Work:Copy of Box').map((e) => e.name)).toEqual(['Copy of Notes 2.txt', 'Copy of Notes.txt', 'Notes.txt']);
     expect(() => duplicate(fs, 'Work:')).toThrow();
+  });
+});
+
+describe('isProgram', () => {
+  it('tells a program by its ending, in any case', () => {
+    expect(isProgram('Hello.js')).toBe(true);
+    expect(isProgram('HELLO.JS')).toBe(true);
+    expect(isProgram('Notes.txt')).toBe(false);
+    expect(isProgram('Hello.js.txt')).toBe(false);
+    expect(isProgram('js')).toBe(false);
+    expect(isProgram('.js')).toBe(false);
   });
 });

@@ -14,6 +14,14 @@ const ESCAPES: Record<string, string> = { n: '\n', e: '\x1b' };
  *   - An unquoted `;` starts a comment that runs to the end of the line.
  *   - A missing closing quote ends at the end of the line.
  */
+/**
+ * Writes `text` as one quoted argument that tokenize() reads back unchanged, whatever it
+ * contains: blanks, semicolons, quotes, stars, newlines.
+ */
+export function quote(text: string): string {
+  return `"${text.replace(/[*"]/g, '*$&').replace(/\n/g, '*n')}"`;
+}
+
 export function tokenize(line: string): Token[] {
   const tokens: Token[] = [];
   let current: Token | null = null;

@@ -12,8 +12,8 @@ export interface ShellView {
   readonly element: HTMLElement;
   /** Puts the keyboard focus on the command line. */
   focus(): void;
-  /** Runs a line as if typed, but without echoing it; only its output shows. */
-  run(line: string): void;
+  /** Runs a line as if typed. Without `echo` the line itself is not shown, only its output. */
+  run(line: string, echo?: boolean): void;
   /**
    * Gives the window to a program until it ends: what it prints shows as it comes, the
    * command line answers its questions, and Ctrl+C stops it. `start` gets the window's side
@@ -70,7 +70,8 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
     element.scrollTop = element.scrollHeight;
   };
 
-  const run = (line: string) => {
+  const run = (line: string, echo = false) => {
+    if (echo) append(span('shell__prompt', shell.prompt), span('shell__in', line));
     const result = shell.run(line);
     if (result.clear) log.replaceChildren();
     if (result.output) {

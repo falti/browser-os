@@ -1,4 +1,4 @@
-export type IconKind = 'disk' | 'drawer' | 'file' | 'shell' | 'trash';
+export type IconKind = 'disk' | 'drawer' | 'file' | 'program' | 'shell' | 'trash';
 
 /** What an icon stands for. */
 export interface IconTarget {
@@ -20,6 +20,13 @@ const GLYPHS: Record<IconKind, string> = {
   drawer: box(2, 4, 20, 13, 'surface', true) + box(4, 6, 16, 9, 'surface-2', true) + box(9, 9, 6, 3, 'text'),
   // A sheet of paper with lines of text.
   file: box(5, 1, 14, 18, 'surface', true) + box(8, 5, 8, 1, 'text') + box(8, 8, 8, 1, 'text') + box(8, 11, 5, 1, 'text'),
+  // A program: a sheet with a turned corner and an orange arrow that says "run".
+  program:
+    box(5, 1, 14, 18, 'surface', true) +
+    box(8, 5, 2, 10, 'accent') +
+    box(10, 7, 2, 6, 'accent') +
+    box(12, 9, 2, 2, 'accent') +
+    box(15, 15, 2, 2, 'text'),
   // A dustbin with a lid; the paper sticking out shows only on an icon with "wb-icon--full".
   trash:
     `<g class="wb-icon__litter">${box(8, 0, 4, 3, 'surface', true)}${box(13, 1, 3, 2, 'accent', true)}</g>` +
@@ -96,7 +103,7 @@ export function createIcon(target: IconTarget, selection: IconSelection): HTMLBu
   icon.innerHTML = `<svg viewBox="0 0 24 20" aria-hidden="true">${GLYPHS[target.kind]}</svg><span class="wb-icon__label"></span>`;
   icon.querySelector('.wb-icon__label')!.textContent = target.label;
   // Disks and drawers take icons dropped on them (see icon-drag.ts).
-  if (target.path !== undefined && target.kind !== 'file') icon.dataset.dropPath = target.path;
+  if (target.path !== undefined && target.kind !== 'file' && target.kind !== 'program') icon.dataset.dropPath = target.path;
 
   let pointerType = 'mouse';
   icon.addEventListener('pointerdown', (event) => {

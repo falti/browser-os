@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tokenize } from '../src/shell';
+import { quote, tokenize } from '../src/shell';
 
 const texts = (line: string) => tokenize(line).map((t) => t.text);
 
@@ -27,5 +27,17 @@ describe('tokenize', () => {
       { text: 'all', quoted: true },
       { text: 'all', quoted: false },
     ]);
+  });
+});
+
+describe('quote', () => {
+  it('writes any text as one argument that reads back unchanged', () => {
+    for (const text of ['Hello.js', 'My Program.js', 'a;b', 'say "hi"', 'star*', '*"', 'two\nlines', '']) {
+      expect(tokenize(`run ${quote(text)} next`), text).toEqual([
+        { text: 'run', quoted: false },
+        { text, quoted: true },
+        { text: 'next', quoted: false },
+      ]);
+    }
   });
 });
