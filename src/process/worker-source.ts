@@ -74,8 +74,20 @@ const __bosMain = (() => {
     rename: (from, to) => call('fs.rename', from, to),
     copy: (from, to, options) => call('fs.copy', from, to, Boolean(options && options.recursive)),
   });
+  // A window is a handle around its number; what it shows is described as data.
+  const openWindow = async (options) => {
+    flush();
+    const id = await call('win.open', options === undefined ? {} : options);
+    return Object.freeze({
+      show: (content) => call('win.set', id, content),
+      setTitle: (title) => call('win.title', id, title),
+      event: () => call('win.event', id),
+      close: () => call('win.close', id),
+    });
+  };
   const api = {
     print,
+    openWindow,
     input: (prompt) => { flush(); return call('input', prompt === undefined ? '' : String(prompt)); },
     system: (line) => { flush(); return call('system', line); },
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -130,7 +142,7 @@ const __bosMain = (() => {
     lineOffset = config.lineOffset;
     api.exit = () => { end(); return new Promise(() => {}); };
     Promise.resolve()
-      .then(() => main(config.args, config.cwd, api.print, api.input, api.fs, api.sleep, api.system, api.exit))
+      .then(() => main(config.args, config.cwd, api.print, api.input, api.fs, api.sleep, api.system, api.exit, api.openWindow))
       .then(() => end(), (e) => end(explain(e, config.lineOffset)));
   };
 })();
@@ -144,7 +156,7 @@ export interface ProgramConfig {
 }
 
 /** What a program sees besides the language itself, in the order they are handed in. */
-export const PROGRAM_GLOBALS = ['args', 'cwd', 'print', 'input', 'fs', 'sleep', 'system', 'exit'] as const;
+export const PROGRAM_GLOBALS = ['args', 'cwd', 'print', 'input', 'fs', 'sleep', 'system', 'exit', 'openWindow'] as const;
 
 const HEAD = `__bosMain(async function (${PROGRAM_GLOBALS.join(', ')}) {\n"use strict";\n`;
 

@@ -1,4 +1,5 @@
 import { FsError, resolvePath, type FileSystem } from '../fs';
+import { GadgetError, parseContent, parseTitle, parseWindowSpec, type Gadget, type WindowEvent, type WindowSpec } from './gadgets';
 
 /** A system call that was made wrongly: unknown name, or arguments of the wrong kind. */
 export class SyscallError extends Error {
@@ -8,6 +9,21 @@ export class SyscallError extends Error {
     super(message);
     this.name = 'SyscallError';
   }
+}
+
+/**
+ * The window system as one program sees it. Windows are named by numbers that mean nothing
+ * outside this program. What is handed in here has been checked already.
+ */
+export interface WindowHost {
+  /** Opens a window and returns its number. Throws SyscallError when the program has too many. */
+  open(spec: WindowSpec): number;
+  /** False when there is no such window (any more). */
+  setContent(id: number, content: Gadget[]): boolean;
+  setTitle(id: number, title: string): boolean;
+  close(id: number): void;
+  /** The next thing that happens in the window; `{ type: 'close' }` for one that is gone. */
+  nextEvent(id: number): Promise<WindowEvent>;
 }
 
 /** What a running program is given by the system around it. */
@@ -21,6 +37,10 @@ export interface ProcessEnv {
   input(prompt: string): Promise<string>;
   /** Runs a Shell command line and returns what it printed and whether it worked. */
   system(line: string): { output: string; ok: boolean };
+  /** Without it, programs cannot open windows. */
+  windows?: WindowHost;
+  /** The title of a window that names none; usually the program's name. */
+  name?: string;
 }
 
 /** The most text one print call may carry; more is cut off. */
@@ -46,6 +66,17 @@ const flag = (value: unknown, what: string): boolean => {
 export function createSyscalls(env: ProcessEnv): (name: string, args: unknown[]) => unknown {
   const path = (value: unknown, what = 'path') => resolvePath(text(value, what), env.cwd);
   const { fs } = env;
+  const windows = (): WindowHost => {
+    if (!env.windows) throw new SyscallError('No window system');
+    return env.windows;
+  };
+  const windowId = (value: unknown): number => {
+    if (!Number.isSafeInteger(value)) throw new SyscallError('window must be a number');
+    return value as number;
+  };
+  const mustBeOpen = (there: boolean) => {
+    if (!there) throw new SyscallError('The window is closed');
+  };
 
   const table: Record<string, (...args: unknown[]) => unknown> = {
     print: (value) => env.print(text(value, 'text').slice(0, MAX_PRINT)),
@@ -64,6 +95,12 @@ export function createSyscalls(env: ProcessEnv): (name: string, args: unknown[])
     'fs.remove': (p, recursive) => fs.remove(path(p), { recursive: flag(recursive, 'recursive') }),
     'fs.rename': (from, to) => fs.rename(path(from, 'from'), path(to, 'to')),
     'fs.copy': (from, to, recursive) => fs.copy(path(from, 'from'), path(to, 'to'), { recursive: flag(recursive, 'recursive') }),
+
+    'win.open': (spec) => windows().open(parseWindowSpec(spec, env.name ?? 'Program')),
+    'win.set': (id, content) => mustBeOpen(windows().setContent(windowId(id), parseContent(content))),
+    'win.title': (id, title) => mustBeOpen(windows().setTitle(windowId(id), parseTitle(title))),
+    'win.event': (id) => windows().nextEvent(windowId(id)),
+    'win.close': (id) => windows().close(windowId(id)),
   };
 
   return (name, args) => {
@@ -87,10 +124,15 @@ export const SYSCALL_NAMES = [
   'fs.remove',
   'fs.rename',
   'fs.copy',
+  'win.open',
+  'win.set',
+  'win.title',
+  'win.event',
+  'win.close',
 ] as const;
 
 /** How a failed call is told to the program: a code it can test and a message to show. */
 export function describeFailure(e: unknown): { code: string; message: string } | null {
-  if (e instanceof FsError || e instanceof SyscallError) return { code: e.code, message: e.message };
+  if (e instanceof FsError || e instanceof SyscallError || e instanceof GadgetError) return { code: e.code, message: e.message };
   return null;
 }

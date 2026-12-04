@@ -27,6 +27,8 @@ import { createIcon, IconSelection, type IconTarget } from './icon';
 import { enableLasso, type LassoItem } from './lasso';
 import { createLogView } from './log-view';
 import { mountMenuBar, type Menu } from './menu';
+import { createProgramView } from './program-view';
+import { ProgramWindows, type SurfaceOpener } from './program-windows';
 import { createRequester, type RequesterOptions } from './requester';
 import { createShellView } from './shell-view';
 import { emptyTrash, isInTrash, isTrashDrawer, listTrash, moveToTrash, TRASH_TARGET } from './trash';
@@ -96,20 +98,31 @@ export function mountDesktop(
         exit: () => win?.close(),
         edit: (path) => openEditor(path),
         runProgram: (path, source, args) =>
-          view.runProgram((io) =>
-            startProcess({
+          view.runProgram((io) => {
+            const programWindows = new ProgramWindows(openProgramWindow);
+            return startProcess({
               name: path,
               source,
               args,
-              env: { fs, cwd: shell.cwd, print: io.print, input: io.input, system: (line) => shell.run(line) },
+              env: {
+                fs,
+                cwd: shell.cwd,
+                print: io.print,
+                input: io.input,
+                system: (line) => shell.run(line),
+                windows: programWindows,
+                name: baseName(path),
+              },
               sandbox: createSandbox,
               onExit: (error) => {
+                // A program's windows go with it.
+                programWindows.closeAll();
                 io.exit(error);
                 update();
               },
               log,
-            }),
-          ),
+            });
+          }),
       },
     });
     const view = createShellView(shell, { onCommand: update });
@@ -139,6 +152,23 @@ export function mountDesktop(
   const runProgramFile = (path: string) => {
     const started = openShell({ cwd: parentPath(path) ?? undefined, run: `run ${quote(baseName(path))}` });
     if (!started) tell('Run', `Too many Shells are open to start ${baseName(path)}. Close one and try again.`);
+  };
+
+  /**
+   * Puts a program's window on the screen. It is an ordinary window: the user can move it
+   * and close it, whatever the program wants. It is not remembered across sessions.
+   */
+  const openProgramWindow: SurfaceOpener = (spec, onEvent, onClosed) => {
+    const view = createProgramView(spec.content, onEvent);
+    const win = windows.open({
+      title: spec.title,
+      content: view.element,
+      width: spec.width,
+      height: spec.height,
+      onFocus: view.focus,
+      onClose: onClosed,
+    });
+    return { setContent: view.set, setTitle: (title) => win.setTitle(title), close: () => win.close() };
   };
 
   /** The About window; asking again brings the open one to the front. */

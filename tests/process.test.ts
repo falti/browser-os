@@ -227,6 +227,37 @@ describe('a program', () => {
     expect(printed).toEqual(['1']);
   });
 
+  it('opens a window, shows gadgets and reacts to what happens in it', async () => {
+    const shown: unknown[] = [];
+    const events = [{ type: 'click', id: 'add', values: { name: 'Frank' } }, { type: 'close' }];
+    env.windows = {
+      open: (spec) => (shown.push(spec), 7),
+      setContent: (id, content) => (shown.push([id, content]), true),
+      setTitle: (id, title) => (shown.push([id, title]), true),
+      close: (id) => void shown.push(['close', id]),
+      nextEvent: async () => events.shift() as never,
+    };
+    const error = await runProgram(
+      `const win = await openWindow({ title: 'Counter', content: ['0'] });
+       for (;;) {
+         const event = await win.event();
+         if (event.type === 'close') break;
+         await win.show([event.values.name, { type: 'button', id: 'add', label: 'Add' }]);
+         await win.setTitle('One');
+       }
+       try { await win.show([{ type: 'marquee' }]); } catch (e) { print(e.code, e.message); }
+       await win.close();`,
+    );
+    expect(error).toBeUndefined();
+    expect(shown).toEqual([
+      { title: 'Counter', width: 360, height: 240, content: [{ type: 'text', text: '0' }] },
+      [7, [{ type: 'text', text: 'Frank' }, { type: 'button', id: 'add', label: 'Add' }]],
+      [7, 'One'],
+      ['close', 7],
+    ]);
+    expect(printed).toEqual(['bad-call "marquee" is not a kind of gadget']);
+  });
+
   it('stops at exit()', async () => {
     expect(await runProgram("print('a'); await exit(); print('b');")).toBeUndefined();
     expect(printed).toEqual(['a']);
