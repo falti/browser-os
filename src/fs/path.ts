@@ -54,3 +54,11 @@ export function formatPath({ volume, parts }: ParsedPath): string {
 export function resolvePath(input: string, cwd?: string): string {
   return formatPath(parsePath(input, cwd));
 }
+
+/** True when `path` is `dir` itself or lies below it. Both must be absolute. */
+export function isInside(path: string, dir: string): boolean {
+  const p = parsePath(path);
+  const d = parsePath(dir);
+  const same = (a: string, b: string | undefined) => a.toLowerCase() === b?.toLowerCase();
+  return same(d.volume, p.volume) && d.parts.every((part, i) => same(part, p.parts[i]));
+}

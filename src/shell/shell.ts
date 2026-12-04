@@ -1,0 +1,111 @@
+import { FsError, resolvePath, type FileSystem } from '../fs';
+import { ALIASES, COMMANDS, ShellError, type CommandContext } from './commands';
+import { tokenize, type Token } from './tokenize';
+
+export interface ShellResult {
+  /** Text to show; lines are separated by newlines, with none at the end. */
+  output: string;
+  ok: boolean;
+  /** True when the window should clear its scrollback before showing `output`. */
+  clear: boolean;
+}
+
+export interface ShellOptions {
+  /** Absolute start directory. Defaults to the root of the first volume. */
+  cwd?: string;
+  /** The number shown in the prompt. */
+  process?: number;
+}
+
+interface Redirect {
+  path: string;
+  append: boolean;
+}
+
+/**
+ * One command-line session: a current directory plus `run()`.
+ * It has no DOM and no history; a window feeds it lines and shows what comes back.
+ */
+export class Shell {
+  cwd: string;
+  private readonly process: number;
+
+  constructor(
+    readonly fs: FileSystem,
+    options: ShellOptions = {},
+  ) {
+    this.cwd = fs.realPath(options.cwd ?? `${fs.volumes()[0]?.name ?? ''}:`);
+    this.process = options.process ?? 1;
+  }
+
+  get prompt(): string {
+    return `${this.process}.${this.cwd}> `;
+  }
+
+  run(line: string): ShellResult {
+    const lines: string[] = [];
+    let clear = false;
+    const done = (ok: boolean): ShellResult => ({ output: lines.join('\n'), ok, clear });
+
+    try {
+      const args = tokenize(line);
+      const redirect = takeRedirect(args);
+      const first = args.shift();
+      if (!first) return done(true);
+
+      const name = first.text.toLowerCase();
+      const command = COMMANDS.get(ALIASES.get(name) ?? name);
+      if (!command) throw new ShellError(`${first.text}: Unknown command`);
+
+      const shell = this;
+      const ctx: CommandContext = {
+        fs: this.fs,
+        get cwd() {
+          return shell.cwd;
+        },
+        set cwd(path) {
+          shell.cwd = path;
+        },
+        print: (text) => lines.push(text),
+        clear: () => {
+          lines.length = 0;
+          clear = true;
+        },
+      };
+      command.run(ctx, args);
+
+      if (redirect) {
+        const text = lines.length ? lines.join('\n') + '\n' : '';
+        lines.length = 0; // even if the write fails, the text was not meant for the window
+        this.fs.writeFile(resolvePath(redirect.path, this.cwd), text, { append: redirect.append });
+      }
+      return done(true);
+    } catch (e) {
+      if (!(e instanceof FsError || e instanceof ShellError)) throw e;
+      lines.push(e.message);
+      return done(false);
+    }
+  }
+}
+
+/** Removes ">file", ">>file", "> file" or ">> file" from the arguments. The last one wins. */
+function takeRedirect(args: Token[]): Redirect | undefined {
+  let redirect: Redirect | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg.quoted || !arg.text.startsWith('>')) continue;
+    const append = arg.text.startsWith('>>');
+    let path = arg.text.slice(append ? 2 : 1);
+    let count = 1;
+    if (path === '') {
+      const next = args[i + 1];
+      if (!next) throw new ShellError('Required argument missing');
+      path = next.text;
+      count = 2;
+    }
+    redirect = { path, append };
+    args.splice(i, count);
+    i--;
+  }
+  return redirect;
+}

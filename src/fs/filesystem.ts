@@ -1,5 +1,5 @@
 import { FsError } from './errors';
-import { formatPath, parsePath } from './path';
+import { formatPath, isInside, parsePath } from './path';
 import type { Inode, NodeType, Volume } from './volume';
 
 export interface Stat {
@@ -168,12 +168,4 @@ function toStat(node: Inode): Stat {
 function join(dir: string, name: string): string {
   const { volume, parts } = parsePath(dir);
   return formatPath({ volume, parts: [...parts, name] });
-}
-
-/** True when `path` is `dir` itself or lies below it. */
-function isInside(path: string, dir: string): boolean {
-  const p = parsePath(path);
-  const d = parsePath(dir);
-  const same = (a: string, b: string | undefined) => a.toLowerCase() === b?.toLowerCase();
-  return same(d.volume, p.volume) && d.parts.every((part, i) => same(part, p.parts[i]));
 }

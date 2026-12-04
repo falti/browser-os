@@ -10,6 +10,7 @@ export type FsErrorCode =
   | 'invalid-name'
   | 'invalid-path'
   | 'protected'
+  | 'in-use'
   | 'cross-device';
 
 const TEXT: Record<FsErrorCode, string> = {
@@ -24,6 +25,7 @@ const TEXT: Record<FsErrorCode, string> = {
   'invalid-name': 'Invalid name',
   'invalid-path': 'Invalid path',
   protected: 'Object is protected',
+  'in-use': 'Object is in use',
   'cross-device': 'Rename across devices',
 };
 

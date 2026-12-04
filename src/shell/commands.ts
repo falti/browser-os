@@ -1,0 +1,275 @@
+import { FsError, isInside, resolvePath, type FileSystem } from '../fs';
+import type { Token } from './tokenize';
+
+/** A failure the user caused: shown as text, never a crash. */
+export class ShellError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ShellError';
+  }
+}
+
+export interface CommandContext {
+  fs: FileSystem;
+  /** The current directory, absolute. Assigning it changes directory. */
+  cwd: string;
+  /** Adds one line (or several, separated by newlines) to the output. */
+  print(text: string): void;
+  /** Asks the window to clear its scrollback. */
+  clear(): void;
+}
+
+export interface Command {
+  usage: string;
+  summary: string;
+  run(ctx: CommandContext, args: Token[]): void;
+}
+
+/** Removes every unquoted keyword in `words` (case-insensitive) and reports whether one was there. */
+function takeKeyword(args: Token[], ...words: string[]): boolean {
+  let found = false;
+  for (let i = args.length - 1; i >= 0; i--) {
+    const arg = args[i]!;
+    if (!arg.quoted && words.includes(arg.text.toLowerCase())) {
+      args.splice(i, 1);
+      found = true;
+    }
+  }
+  return found;
+}
+
+/** Removes Unix-style flags ("-rf") and returns their letters. Quote a name that starts with a dash. */
+function takeFlags(args: Token[]): string {
+  let letters = '';
+  for (let i = args.length - 1; i >= 0; i--) {
+    const arg = args[i]!;
+    if (!arg.quoted && /^-[a-z]+$/i.test(arg.text)) {
+      letters += arg.text.slice(1).toLowerCase();
+      args.splice(i, 1);
+    }
+  }
+  return letters;
+}
+
+function expect(args: Token[], min: number, max = Infinity): string[] {
+  if (args.length < min) throw new ShellError('Required argument missing');
+  if (args.length > max) throw new ShellError('Too many arguments');
+  return args.map((a) => a.text);
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const two = (n: number) => String(n).padStart(2, '0');
+
+/** "04-Dec-26 10:02:11", in local time. */
+function formatDate(ms: number): string {
+  const d = new Date(ms);
+  const date = `${two(d.getDate())}-${MONTHS[d.getMonth()]}-${two(d.getFullYear() % 100)}`;
+  return `${date} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+}
+
+/** "512K" below one megabyte, "2.0M" from there on. */
+function formatSize(bytes: number): string {
+  const kb = bytes / 1024;
+  return kb < 1024 ? `${Math.ceil(kb)}K` : `${(kb / 1024).toFixed(1)}M`;
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+const PROTECTION_BITS = 'hsparwed';
+
+export const COMMANDS = new Map<string, Command>(
+  Object.entries({
+    dir: {
+      usage: 'dir [path]',
+      summary: 'Show the names in a directory',
+      run(ctx, args) {
+        const [target = ''] = expect(args, 0, 1);
+        const path = resolvePath(target, ctx.cwd);
+        const stat = ctx.fs.stat(path);
+        const entries = stat.type === 'dir' ? ctx.fs.readDir(path) : [stat];
+        for (const e of entries) if (e.type === 'dir') ctx.print(`     ${e.name} (dir)`);
+        const files = entries.filter((e) => e.type === 'file').map((e) => e.name);
+        for (let i = 0; i < files.length; i += 2) {
+          ctx.print(`  ${files[i]!.padEnd(32)} ${files[i + 1] ?? ''}`.trimEnd());
+        }
+      },
+    },
+
+    list: {
+      usage: 'list [path]',
+      summary: 'Show names with size, protection and date',
+      run(ctx, args) {
+        const [target = ''] = expect(args, 0, 1);
+        const path = resolvePath(target, ctx.cwd);
+        const stat = ctx.fs.stat(path);
+        const entries = stat.type === 'dir' ? ctx.fs.readDir(path) : [stat];
+        if (entries.length === 0) {
+          ctx.print(`Directory "${ctx.fs.realPath(path)}" is empty`);
+          return;
+        }
+        let files = 0;
+        let bytes = 0;
+        for (const e of entries) {
+          const size = e.type === 'dir' ? 'Dir' : String(e.size);
+          ctx.print(`${e.name.padEnd(24)} ${size.padStart(8)} ${e.protection} ${formatDate(e.modified)}`);
+          if (e.type === 'file') {
+            files++;
+            bytes += e.size;
+          }
+        }
+        const dirs = entries.length - files;
+        ctx.print(
+          `${plural(files, 'file', 'files')} - ${plural(dirs, 'directory', 'directories')} - ${plural(bytes, 'byte', 'bytes')}`,
+        );
+      },
+    },
+
+    cd: {
+      usage: 'cd [path]',
+      summary: 'Change the current directory, or show it',
+      run(ctx, args) {
+        const [target] = expect(args, 0, 1);
+        if (target === undefined) {
+          ctx.print(ctx.cwd);
+          return;
+        }
+        const path = resolvePath(target, ctx.cwd);
+        if (ctx.fs.stat(path).type !== 'dir') throw new FsError('not-dir', target);
+        ctx.cwd = ctx.fs.realPath(path);
+      },
+    },
+
+    makedir: {
+      usage: 'makedir <name> [...]',
+      summary: 'Create directories',
+      run(ctx, args) {
+        const parents = takeFlags(args).includes('p');
+        for (const name of expect(args, 1)) {
+          ctx.fs.makeDir(resolvePath(name, ctx.cwd), { parents });
+        }
+      },
+    },
+
+    delete: {
+      usage: 'delete <name> [...] [all]',
+      summary: 'Delete files and directories; "all" includes contents',
+      run(ctx, args) {
+        const flags = takeFlags(args);
+        const recursive = takeKeyword(args, 'all') || flags.includes('r');
+        for (const name of expect(args, 1)) {
+          const path = resolvePath(name, ctx.cwd);
+          if (isInside(ctx.cwd, path)) throw new FsError('in-use', name);
+          ctx.fs.remove(path, { recursive });
+          ctx.print(`${name}  Deleted`);
+        }
+      },
+    },
+
+    type: {
+      usage: 'type <file> [...]',
+      summary: 'Show the contents of files',
+      run(ctx, args) {
+        for (const name of expect(args, 1)) {
+          ctx.print(ctx.fs.readFile(resolvePath(name, ctx.cwd)).replace(/\n$/, ''));
+        }
+      },
+    },
+
+    echo: {
+      usage: 'echo [text]',
+      summary: 'Print text; with >file, write it to a file',
+      run(ctx, args) {
+        ctx.print(args.map((a) => a.text).join(' '));
+      },
+    },
+
+    copy: {
+      usage: 'copy <from> [to] <to> [all]',
+      summary: 'Copy a file, or a directory with "all"',
+      run(ctx, args) {
+        const flags = takeFlags(args);
+        const recursive = takeKeyword(args, 'all') || flags.includes('r');
+        takeKeyword(args, 'to');
+        const [from, to] = expect(args, 2, 2) as [string, string];
+        ctx.fs.copy(resolvePath(from, ctx.cwd), resolvePath(to, ctx.cwd), { recursive });
+      },
+    },
+
+    rename: {
+      usage: 'rename <from> [to] <to>',
+      summary: 'Rename, or move within one volume',
+      run(ctx, args) {
+        takeKeyword(args, 'to', 'as');
+        const [fromArg, toArg] = expect(args, 2, 2) as [string, string];
+        const from = resolvePath(fromArg, ctx.cwd);
+        let to = resolvePath(toArg, ctx.cwd);
+        if (isInside(ctx.cwd, from)) throw new FsError('in-use', fromArg);
+        // Onto an existing directory means "move into it", unless only the case of the name changes.
+        if (ctx.fs.exists(to) && ctx.fs.stat(to).type === 'dir' && ctx.fs.realPath(to) !== ctx.fs.realPath(from)) {
+          to = resolvePath(ctx.fs.stat(from).name, to);
+        }
+        ctx.fs.rename(from, to);
+      },
+    },
+
+    protect: {
+      usage: 'protect <name> <bits>',
+      summary: 'Set protection bits, e.g. "rwed" or "r"',
+      run(ctx, args) {
+        const [name, bits] = expect(args, 2, 2) as [string, string];
+        const wanted = bits.toLowerCase().replaceAll('-', '');
+        if ([...wanted].some((c) => !PROTECTION_BITS.includes(c))) {
+          throw new ShellError(`${bits}: Invalid protection bits`);
+        }
+        const protection = [...PROTECTION_BITS].map((c) => (wanted.includes(c) ? c : '-')).join('');
+        ctx.fs.setProtection(resolvePath(name, ctx.cwd), protection);
+      },
+    },
+
+    info: {
+      usage: 'info',
+      summary: 'Show the mounted disks and their free space',
+      run(ctx, args) {
+        expect(args, 0, 0);
+        ctx.print('Mounted disks:');
+        ctx.print('Unit         Size    Used    Free Full');
+        for (const v of ctx.fs.volumes()) {
+          const full = Math.round((v.used / v.capacity) * 100);
+          const cells = [v.capacity, v.used, v.free].map((n) => formatSize(n).padStart(7));
+          ctx.print(`${(v.name + ':').padEnd(9)} ${cells.join(' ')} ${String(full).padStart(3)}%`);
+        }
+      },
+    },
+
+    cls: {
+      usage: 'cls',
+      summary: 'Clear the window',
+      run(ctx) {
+        ctx.clear();
+      },
+    },
+
+    help: {
+      usage: 'help',
+      summary: 'Show this list',
+      run(ctx) {
+        for (const command of COMMANDS.values()) {
+          ctx.print(`${command.usage.padEnd(28)} ${command.summary}`);
+        }
+        ctx.print(`Also: ${[...ALIASES].map(([alias, name]) => `${alias}=${name}`).join(' ')}`);
+      },
+    },
+  } satisfies Record<string, Command>),
+);
+
+/** Unix names for people whose fingers know them. */
+export const ALIASES = new Map<string, string>([
+  ['ls', 'dir'],
+  ['pwd', 'cd'],
+  ['mkdir', 'makedir'],
+  ['rm', 'delete'],
+  ['cat', 'type'],
+  ['cp', 'copy'],
+  ['mv', 'rename'],
+  ['clear', 'cls'],
+]);
