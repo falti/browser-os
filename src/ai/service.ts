@@ -59,7 +59,7 @@ export const AI_LIMITS = Object.freeze({
 });
 
 const NO_MODEL =
-  'No language model is installed. Install one with AI Models... in the Workbench menu.';
+  'No language model is installed. Install one with AI Models... in the Tools menu.';
 
 /** What is kept under `bos:ai`: the models installed and the one in use. */
 interface Settings {

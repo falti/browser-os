@@ -61,6 +61,8 @@ export class Shell {
   cwd: string;
   /** In AI mode a line typed is a request in plain words; one that starts with "!" runs as it is. */
   aiMode: AiMode = 'off';
+  /** The command line being carried out just now (the innermost, in a script), or null. */
+  current: string | null = null;
   private readonly process: number;
   private readonly host: ShellHost;
   private readonly now: () => number;
@@ -271,7 +273,14 @@ export class Shell {
           this.wait('talk', () => talk(target));
         },
       };
-      const ok = command.run(ctx, args) !== false;
+      const outer = this.current;
+      this.current = line.trim();
+      let ok: boolean;
+      try {
+        ok = command.run(ctx, args) !== false;
+      } finally {
+        this.current = outer;
+      }
 
       if (ok && redirect) {
         const text = lines.length ? lines.join('\n') + '\n' : '';

@@ -65,14 +65,14 @@ run Projects/Greet.wasm
 
 ### Processes
 
-Everything that runs on in a Shell is a process with a number: programs, compilations, answers of the language model, `ping` and `talk`. `ps` (or `status`) lists them, with the Shell each runs in, what it waits for (`input`, `window`, `sound`, `thinking`, `network`, or `running`) and how long it has run; `ps -l` adds its system calls, lines printed, windows and sound channels. `kill <pid>` (or `break`) stops one as Ctrl+C in its Shell would: its windows close, its sound ends, and a script that waited for it stops.
+Everything that runs is a process with a number: the Workbench itself (always process 1), each Shell (shown with its current directory), and what runs on in a Shell: programs, compilations, answers of the language model, `ping` and `talk`. `ps` (or `status`) lists them, with the Shell each runs in, what it waits for (`input`, `window`, `sound`, `thinking`, `network`, `waiting` for a Shell whose program runs, or `running`) and how long it has run; `ps -l` adds its system calls, lines printed, windows and sound channels. `kill <pid>` (or `break`) stops one as Ctrl+C in its Shell would: its windows close, its sound ends, and a script that waited for it stops. Killing a Shell closes it as `endshell` would, and stops whatever runs in it; the Workbench cannot be stopped.
 
 ```
 ps
 kill 3
 ```
 
-**Process Monitor** in the Workbench menu (Alt+P) shows the same table as it changes; select a line and choose Stop... (or press Delete) to stop it. A program can read the table, its own line marked, but cannot stop anything with it: `await proc.list()` in JavaScript, `processes()` from `"sys"` in AssemblyScript.
+**Process Monitor** in the Tools menu (Alt+P) shows the same table as it changes; select a line and choose Stop... (or press Delete) to stop it. A program can read the table, its own line marked, but cannot stop anything with it: `await proc.list()` in JavaScript, `processes()` from `"sys"` in AssemblyScript.
 
 The text editor colours JavaScript, TypeScript and WebAssembly text (`.js`, `.ts`, `.wat`): comments, strings, numbers, keywords and types, and in WebAssembly text also instructions and `$names`.
 
@@ -109,7 +109,7 @@ The browser allows no sound before the first click or key press; until then tune
 
 ## Language models
 
-Browser OS can run a small language model on your own computer, in WebAssembly (llama.cpp, through [wllama](https://github.com/ngxson/wllama)). None comes with the system: open **AI Models...** in the Workbench menu and install one. Each is downloaded once from Hugging Face and kept in this browser.
+Browser OS can run a small language model on your own computer, in WebAssembly (llama.cpp, through [wllama](https://github.com/ngxson/wllama)). None comes with the system: open **AI Models...** in the Tools menu and install one. Each is downloaded once from Hugging Face and kept in this browser.
 
 | Model | Download | Licence |
 |---|---|---|
@@ -127,9 +127,9 @@ ask how do I copy a file to RAM:?
 ai
 ```
 
-`ask` streams the answer into the Shell (Ctrl+C stops it; it knows the Shell's commands and the current directory), `ai` lists the models. **Chat** in the Workbench menu (Alt+J) opens a conversation window; Escape or Stop ends an answer.
+`ask` streams the answer into the Shell (Ctrl+C stops it; it knows the Shell's commands and the current directory), `ai` lists the models. **Chat** in the Tools menu (Alt+J) opens a conversation window; Escape or Stop ends an answer.
 
-**AI Shell** in the Workbench menu, or `aishell` in any Shell, goes further: say what you want done in plain words, and the model chooses the commands and runs them as if you had typed them.
+**AI Shell** in the Tools menu, or `aishell` in any Shell, goes further: say what you want done in plain words, and the model chooses the commands and runs them as if you had typed them.
 
 ```
 AI 1.Work:> make a drawer Old and move the notes into it

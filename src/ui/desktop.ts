@@ -111,10 +111,14 @@ export function mountDesktop(
 
   /** Process numbers in use; a closed Shell's number is handed out again, as on the Amiga. */
   const processes = new Set<number>();
-  /** Everything that runs in any Shell: programs, compilations, answers of the language model. */
+  /** Everything that runs: the Workbench, each Shell, and what runs in them. */
   const processTable = new ProcessTable({ log });
+  // The Workbench is the first process, as long as the page lives; nothing can stop it.
+  processTable.start({ kind: 'workbench', command: 'Workbench', shell: 0 });
 
-  const shells = new Map<ManagedWindow, { shell: Shell; process: number }>();
+  const shells = new Map<ManagedWindow, { shell: Shell; process: number; entry: ProcessEntry }>();
+  /** What a Shell shows as its command in the process table: where it is. */
+  const shellCommand = (cwd: string) => `Shell ${cwd}`;
 
   /** A network error from `ping` or `talk` as the Shell's message. */
   const netCall = <T,>(command: string, start: () => T): T => {
@@ -137,6 +141,23 @@ export function mountDesktop(
     while (processes.has(process)) process++;
     processes.add(process);
     const isDrawer = (path: string) => fs.exists(path) && fs.stat(path).type === 'dir';
+    const cwd = like.cwd !== undefined && isDrawer(like.cwd) ? like.cwd : 'Work:';
+
+    // The Shell itself is a process: waiting for a command line, or for what runs in it.
+    const shellEntry = processTable.start({ kind: 'shell', command: shellCommand(cwd), shell: process });
+    let idle = shellEntry.wait('input');
+    /** Something runs in the Shell; returns what to call when it is over (more calls do nothing). */
+    const busy = () => {
+      idle();
+      const child = shellEntry.wait('child');
+      let over = false;
+      return () => {
+        if (over) return;
+        over = true;
+        child();
+        idle = shellEntry.wait('input');
+      };
+    };
 
     let win: ManagedWindow | undefined;
     /**
@@ -147,6 +168,7 @@ export function mountDesktop(
     const lend = (kind: ProcessKind, command: string, start: (io: ProgramIO, entry: ProcessEntry) => { kill(reason?: string): void }) =>
       view.runProgram((io) => {
         const entry = processTable.start({ kind, command, shell: process });
+        const free = busy();
         const counted: ProgramIO = {
           ...io,
           print: (text) => {
@@ -160,6 +182,7 @@ export function mountDesktop(
           },
           exit: (error, then) => {
             entry.end(error);
+            free();
             io.exit(error, then);
           },
         };
@@ -168,22 +191,30 @@ export function mountDesktop(
           handle = start(counted, entry);
         } catch (e) {
           entry.end(e instanceof Error ? e.message : String(e));
+          free();
           throw e;
         }
         entry.setStopper((reason) => handle.kill(reason));
         return handle;
       });
     const shell = new Shell(fs, {
-      cwd: like.cwd !== undefined && isDrawer(like.cwd) ? like.cwd : 'Work:',
+      cwd,
       process,
       log,
       host: {
         sound,
         processes: {
-          list: () => processTable.list().map((p) => ({ ...p, state: STATE_NAMES[p.state] })),
+          // The Shell that asks is carrying out the command that asks, `ps` itself: it shows so.
+          list: () =>
+            processTable.list().map((p) =>
+              p.pid === shellEntry.pid && p.state === 'input' && shell.current !== null
+                ? { ...p, state: STATE_NAMES.running, command: `${shellCommand(shell.cwd)}> ${shell.current}` }
+                : { ...p, state: STATE_NAMES[p.state] },
+            ),
           kill: (pid) => {
             const target = processTable.get(pid);
             if (!target) return false;
+            if (target.kind === 'workbench') throw new ShellError(`kill: ${pid}: The Workbench cannot be stopped`);
             // Only a program's own system() call (or a `do`) reaches here while this Shell
             // runs something; it is stopped once that call is over, not in the middle of it.
             if (target.shell === process) queueMicrotask(() => processTable.kill(pid));
@@ -392,10 +423,13 @@ export function mountDesktop(
       onClose: () => {
         view.dispose();
         processes.delete(process);
+        shellEntry.end();
         if (win) shells.delete(win);
       },
     });
-    shells.set(win, { shell, process });
+    shells.set(win, { shell, process, entry: shellEntry });
+    // Stopping the Shell's process closes its window, as endshell does; what runs in it stops too.
+    shellEntry.setStopper(() => win?.close());
     if (fs.exists(STARTUP_SEQUENCE)) view.run(`execute "${STARTUP_SEQUENCE}"`);
     if (like.run !== undefined) view.run(like.run, true);
     return true;
@@ -591,16 +625,24 @@ export function mountDesktop(
     });
   };
 
-  /** Asks, then stops a process as Ctrl+C in its Shell would. */
-  const stopProcess = (target: ProcessInfo) =>
+  /** Asks, then stops a process as Ctrl+C in its Shell would; a Shell's window closes. */
+  const stopProcess = (target: ProcessInfo) => {
+    if (target.kind === 'workbench') {
+      tell('Stop Process', 'The Workbench cannot be stopped.');
+      return;
+    }
     ask('Stop Process', {
-      text: `Stop process ${target.pid} in Shell ${target.shell}, ${target.command}?`,
+      text:
+        target.kind === 'shell'
+          ? `Close Shell ${target.shell} (process ${target.pid})? Whatever runs in it stops too.`
+          : `Stop process ${target.pid} in Shell ${target.shell}, ${target.command}?`,
       ok: 'Stop',
       cancel: 'Cancel',
       onOk: () => {
         processTable.kill(target.pid);
       },
     });
+  };
 
   /** Opens a requester in the middle of the desktop. It closes on Cancel, or when onOk has no complaint. */
   const ask = (title: string, options: Omit<RequesterOptions, 'onCancel'>) => {
@@ -1068,22 +1110,14 @@ export function mountDesktop(
     {
       title: 'Workbench',
       items: [
-        { label: 'New Shell', shortcut: 'S', enabled: () => processes.size < MAX_SHELLS, run: openShell },
-        { label: 'Empty Trashcan...', enabled: () => listTrash(fs).length > 0, run: emptyTrashcan },
-        { label: 'System Log', run: openSysLog },
-        { label: 'Process Monitor', shortcut: 'P', run: openProcessMonitor },
-        { label: 'Chat', shortcut: 'J', run: openChat },
-        {
-          label: 'AI Shell',
-          enabled: () => processes.size < MAX_SHELLS,
-          run: () => openShell({ run: 'aishell on' }),
-        },
-        { label: 'AI Models...', run: openAiModels },
-        { label: () => (sound.on ? 'Sound Off' : 'Sound On'), run: () => sound.setOn(!sound.on) },
-        { label: 'Connect...', run: openConnect },
-        { label: 'Machines...', run: () => window.open(hypervisorAddress(location.href), '_blank', 'noopener') },
-        { label: 'Reset to Factory Defaults...', run: resetSystem },
         { label: 'About...', run: openAbout },
+        'separator',
+        { label: 'Machines...', run: () => window.open(hypervisorAddress(location.href), '_blank', 'noopener') },
+        { label: 'Connect...', run: openConnect },
+        'separator',
+        { label: () => (sound.on ? 'Sound Off' : 'Sound On'), run: () => sound.setOn(!sound.on) },
+        'separator',
+        { label: 'Reset to Factory Defaults...', run: resetSystem },
       ],
     },
     {
@@ -1098,14 +1132,6 @@ export function mountDesktop(
         { label: 'Close', shortcut: 'K', enabled: hasActive, run: () => windows.closeActive() },
         'separator',
         { label: 'Clean up', enabled: () => windows.count > 0, run: () => windows.cleanUp() },
-      ],
-    },
-    {
-      title: 'Editor',
-      items: [
-        { label: 'New', run: () => openEditor(null) },
-        { label: 'Save', shortcut: 'W', enabled: () => activeEditor() !== null, run: withEditor(save) },
-        { label: 'Save as...', enabled: () => activeEditor() !== null, run: withEditor(saveAs) },
       ],
     },
     {
@@ -1146,6 +1172,33 @@ export function mountDesktop(
           run: () => toTrash(selectedForTrash().map((e) => e.path)),
         },
         { label: 'Delete...', enabled: () => selectedEntries().length > 0, run: deleteSelected },
+        'separator',
+        { label: 'Empty Trashcan...', enabled: () => listTrash(fs).length > 0, run: emptyTrashcan },
+      ],
+    },
+    {
+      title: 'Editor',
+      items: [
+        { label: 'New', run: () => openEditor(null) },
+        { label: 'Save', shortcut: 'W', enabled: () => activeEditor() !== null, run: withEditor(save) },
+        { label: 'Save as...', enabled: () => activeEditor() !== null, run: withEditor(saveAs) },
+      ],
+    },
+    {
+      title: 'Tools',
+      items: [
+        { label: 'New Shell', shortcut: 'S', enabled: () => processes.size < MAX_SHELLS, run: openShell },
+        {
+          label: 'AI Shell',
+          enabled: () => processes.size < MAX_SHELLS,
+          run: () => openShell({ run: 'aishell on' }),
+        },
+        'separator',
+        { label: 'Chat', shortcut: 'J', run: openChat },
+        { label: 'AI Models...', run: openAiModels },
+        'separator',
+        { label: 'Process Monitor', shortcut: 'P', run: openProcessMonitor },
+        { label: 'System Log', run: openSysLog },
       ],
     },
   ];
@@ -1153,10 +1206,14 @@ export function mountDesktop(
     onClose: () => windows.focusActive(),
   });
 
-  // The system date and time, at the right end of the title bar; it stays while the menus show.
+  // The machine's name and the system date and time, at the right end of the title bar; they
+  // stay while the menus show, so it is always plain which machine this is.
+  const machineName = document.createElement('span');
+  machineName.className = 'screenbar__machine';
+  machineName.textContent = `Machine: ${machine}`;
   const clock = document.createElement('time');
   clock.className = 'screenbar__clock';
-  root.querySelector('.screenbar')!.append(clock);
+  root.querySelector('.screenbar')!.append(machineName, clock);
   const tick = () => {
     const now = Date.now();
     clock.dateTime = new Date(now).toISOString();
@@ -1171,6 +1228,7 @@ export function mountDesktop(
     if (resetting) return;
     menuBar.setTitle(`Browser OS 0.1   ${fs.volumes().map(diskSummary).join('   ')}`);
     about?.view.refresh();
+    for (const { shell, entry } of shells.values()) entry.setCommand(shellCommand(shell.cwd));
     // A drawer that was deleted or renamed takes its window with it.
     for (const [win, view] of [...drawers]) {
       if (!view.refresh()) win.close();

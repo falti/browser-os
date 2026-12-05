@@ -8,7 +8,7 @@ export const PROCESS_COLUMNS = ['PID', 'Shell', 'State', 'Time', 'Calls', 'Lines
 export function processCells(p: ProcessInfo, now: number): string[] {
   return [
     String(p.pid),
-    String(p.shell),
+    p.shell > 0 ? String(p.shell) : '-',
     STATE_NAMES[p.state],
     formatRunTime(now - p.started),
     p.kind === 'js' || p.kind === 'wasm' ? String(p.calls) : '-',

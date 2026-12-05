@@ -45,7 +45,7 @@ export interface ShellAi {
 /** One running process, as `ps` shows it. */
 export interface ShellProcess {
   pid: number;
-  /** The number of the Shell it runs in. */
+  /** The number of the Shell it runs in, or that it is; 0 for the Workbench. */
   shell: number;
   /** Worded already: "running", "input", "window", ... */
   state: string;
@@ -512,7 +512,7 @@ export const COMMANDS = new Map<string, Command>(
         for (const model of ctx.host.ai.list()) {
           ctx.print(`${model.active ? '*' : ' '} ${model.id.padEnd(14)} ${model.size.padStart(7)}  ${model.state.padEnd(16)} ${model.name}, ${model.licence}`);
         }
-        ctx.print('Install a model with AI Models... in the Workbench menu. * answers.');
+        ctx.print('Install a model with AI Models... in the Tools menu. * answers.');
       },
     },
 
@@ -645,7 +645,7 @@ export const COMMANDS = new Map<string, Command>(
 
     ps: {
       usage: 'ps [-l]',
-      summary: 'List the running processes; -l adds their counters',
+      summary: 'List the processes: the Workbench, the Shells and what runs in them; -l adds counters',
       run(ctx, args) {
         const long = takeFlags(args).includes('l');
         expect(args, 0, 0);
@@ -661,7 +661,7 @@ export const COMMANDS = new Map<string, Command>(
         ctx.print(`  PID SHELL STATE        TIME${extra()} COMMAND`);
         for (const p of list) {
           const time = formatRunTime(ctx.now() - p.started);
-          ctx.print(`${String(p.pid).padStart(5)} ${String(p.shell).padStart(5)} ${p.state.padEnd(8)} ${time.padStart(7)}${extra(p)} ${p.command}`);
+          ctx.print(`${String(p.pid).padStart(5)} ${(p.shell > 0 ? String(p.shell) : '-').padStart(5)} ${p.state.padEnd(8)} ${time.padStart(7)}${extra(p)} ${p.command}`);
         }
       },
     },
