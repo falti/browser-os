@@ -1,6 +1,7 @@
 import { AiError, checkRequest, type CheckedRequest } from '../ai/service';
 import { FsError, resolvePath, type FileSystem } from '../fs';
 import { checkChannel, checkSample, checkSlot, checkStart, checkTune, SoundError, type Note, type Sample } from '../sound/tune';
+import type { ProcessInfo } from './table';
 import { GadgetError, parseContent, parseTitle, parseWindowSpec, type Gadget, type WindowEvent, type WindowSpec } from './gadgets';
 
 /** A system call that was made wrongly: unknown name, or arguments of the wrong kind. */
@@ -72,6 +73,10 @@ export interface ProcessEnv {
   ai?: AiHost;
   /** The title of a window that names none; usually the program's name. */
   name?: string;
+  /** The process table, to read. Without it, programs cannot list the processes. */
+  processes?(): ProcessInfo[];
+  /** The program's own process number, to mark it in that list. */
+  pid?: number;
 }
 
 /**
@@ -167,6 +172,12 @@ export function createSyscalls(env: ProcessEnv): (name: string, args: unknown[])
     // Text in, text out: a conversation of bounded length, and an answer of at most
     // AI_LIMITS.maxTokens tokens.
     'ai.ask': (request) => ai().ask(checkRequest(request)),
+
+    // Read only: a program learns what runs, but cannot stop anything through this table.
+    'proc.list': () => {
+      if (!env.processes) throw new SyscallError('No process table');
+      return env.processes().map((p) => ({ ...p, self: p.pid === env.pid }));
+    },
   };
 
   return (name, args) => {
@@ -201,6 +212,7 @@ export const SYSCALL_NAMES = [
   'sound.stop',
   'sound.sample',
   'ai.ask',
+  'proc.list',
 ] as const;
 
 /** How a failed call is told to the program: a code it can test and a message to show. */

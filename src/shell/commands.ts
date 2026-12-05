@@ -2,7 +2,7 @@ import { FsError, isInside, resolvePath, type FileSystem } from '../fs';
 import { decodePcm, pcmFormat, recordingLength } from '../sound/pcm';
 import { parseTune, SoundError, type Note, type Sample } from '../sound/tune';
 import { formatEntry, type SysLog } from '../syslog';
-import { formatDate, formatDateWithDay } from './date';
+import { formatDate, formatDateWithDay, formatRunTime } from './date';
 import type { AiMode } from './shell';
 import { quote, type Token } from './tokenize';
 
@@ -40,6 +40,29 @@ export interface ShellChatMessage {
 export interface ShellAi {
   /** The models that can be installed, and where each stands. */
   list(): { id: string; name: string; size: string; licence: string; state: string; active: boolean }[];
+}
+
+/** One running process, as `ps` shows it. */
+export interface ShellProcess {
+  pid: number;
+  /** The number of the Shell it runs in. */
+  shell: number;
+  /** Worded already: "running", "input", "window", ... */
+  state: string;
+  /** In milliseconds since 1970. */
+  started: number;
+  command: string;
+  calls: number;
+  lines: number;
+  windows: number;
+  channels: number;
+}
+
+/** The process table, as far as the Shell uses it. */
+export interface ShellProcesses {
+  list(): ShellProcess[];
+  /** Stops a process as Ctrl+C in its Shell would. False when there is no such process. */
+  kill(pid: number): boolean;
 }
 
 /** Things only the window around a Shell can do. Each may throw ShellError to refuse. */
@@ -82,6 +105,8 @@ export interface ShellHost {
    * Shell's resume(), as after a program.
    */
   do?(request: string, options: { confirm: boolean }): void;
+  /** Without it, `ps` and `kill` refuse. */
+  processes?: ShellProcesses;
 }
 
 export interface CommandContext {
@@ -594,6 +619,43 @@ export const COMMANDS = new Map<string, Command>(
       },
     },
 
+    ps: {
+      usage: 'ps [-l]',
+      summary: 'List the running processes; -l adds their counters',
+      run(ctx, args) {
+        const long = takeFlags(args).includes('l');
+        expect(args, 0, 0);
+        const { processes } = ctx.host;
+        if (!processes) throw new ShellError('ps: No process table');
+        const list = processes.list();
+        if (list.length === 0) {
+          ctx.print('No processes are running');
+          return;
+        }
+        const extra = (p?: ShellProcess) =>
+          !long ? '' : p ? ` ${String(p.calls).padStart(6)} ${String(p.lines).padStart(6)} ${String(p.windows).padStart(3)} ${String(p.channels).padStart(3)}` : '  CALLS  LINES WIN SND';
+        ctx.print(`  PID SHELL STATE        TIME${extra()} COMMAND`);
+        for (const p of list) {
+          const time = formatRunTime(ctx.now() - p.started);
+          ctx.print(`${String(p.pid).padStart(5)} ${String(p.shell).padStart(5)} ${p.state.padEnd(8)} ${time.padStart(7)}${extra(p)} ${p.command}`);
+        }
+      },
+    },
+
+    kill: {
+      usage: 'kill <pid> [...]',
+      summary: 'Stop processes, as Ctrl+C in their Shell would',
+      run(ctx, args) {
+        const pids = expect(args, 1);
+        const { processes } = ctx.host;
+        if (!processes) throw new ShellError('kill: No process table');
+        for (const pid of pids) {
+          if (!/^\d+$/.test(pid)) throw new ShellError(`kill: ${pid}: Not a process number`);
+          if (!processes.kill(Number(pid))) throw new ShellError(`kill: ${pid}: No such process`);
+        }
+      },
+    },
+
     cls: {
       usage: 'cls',
       summary: 'Clear the window',
@@ -643,4 +705,6 @@ export const ALIASES = new Map<string, string>([
   ['edit', 'ed'],
   ['asc', 'compile'],
   ['wat2wasm', 'assemble'],
+  ['status', 'ps'],
+  ['break', 'kill'],
 ]);

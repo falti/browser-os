@@ -13,3 +13,12 @@ export function formatDate(ms: number): string {
 export function formatDateWithDay(ms: number): string {
   return `${DAYS[new Date(ms).getDay()]} ${formatDate(ms)}`;
 }
+
+/** How long something has run: "0:07", "12:34", "1:02:03". */
+export function formatRunTime(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = two(total % 60);
+  return h > 0 ? `${h}:${two(m)}:${s}` : `${m}:${s}`;
+}

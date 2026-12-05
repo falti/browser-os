@@ -113,11 +113,16 @@ const __bosMain = (() => {
       });
     },
   });
+  // The process table, to read: what runs in the system, the program itself marked as self.
+  const proc = Object.freeze({
+    list: () => call('proc.list'),
+  });
   const api = {
     print,
     openWindow,
     sound,
     ai,
+    proc,
     input: (prompt) => { flush(); return call('input', prompt === undefined ? '' : String(prompt)); },
     system: (line) => { flush(); return call('system', line); },
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -172,7 +177,7 @@ const __bosMain = (() => {
     lineOffset = config.lineOffset;
     api.exit = () => { end(); return new Promise(() => {}); };
     Promise.resolve()
-      .then(() => main(config.args, config.cwd, api.print, api.input, api.fs, api.sleep, api.system, api.exit, api.openWindow, api.sound, api.ai))
+      .then(() => main(config.args, config.cwd, api.print, api.input, api.fs, api.sleep, api.system, api.exit, api.openWindow, api.sound, api.ai, api.proc))
       .then(() => end(), (e) => end(explain(e, config.lineOffset)));
   };
 })();
@@ -186,7 +191,7 @@ export interface ProgramConfig {
 }
 
 /** What a program sees besides the language itself, in the order they are handed in. */
-export const PROGRAM_GLOBALS = ['args', 'cwd', 'print', 'input', 'fs', 'sleep', 'system', 'exit', 'openWindow', 'sound', 'ai'] as const;
+export const PROGRAM_GLOBALS = ['args', 'cwd', 'print', 'input', 'fs', 'sleep', 'system', 'exit', 'openWindow', 'sound', 'ai', 'proc'] as const;
 
 const HEAD = `__bosMain(async function (${PROGRAM_GLOBALS.join(', ')}) {\n"use strict";\n`;
 

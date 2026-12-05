@@ -23,6 +23,12 @@ export interface ProcessOptions {
   /** Called once when the program is over: with nothing, or with why it failed or was stopped. */
   onExit(error?: string): void;
   log?: SysLog;
+  /**
+   * The process's line in the process table: told of each system call as it begins, and
+   * called back when its answer has gone. With one, the start and the end are the table's
+   * to report, so they are not logged here.
+   */
+  monitor?: { call(name: string, args: readonly unknown[]): () => void };
 }
 
 export interface Process {
@@ -48,8 +54,9 @@ export function startProcess(options: ProcessOptions): Process {
     if (!running) return;
     running = false;
     sandbox.kill();
-    if (error === undefined) log?.info('proc', `${name} ended`);
-    else log?.warn('proc', `${name} ended: ${error}`);
+    // With a monitor, the process table reports the end.
+    if (!options.monitor && error === undefined) log?.info('proc', `${name} ended`);
+    else if (!options.monitor) log?.warn('proc', `${name} ended: ${error}`);
     options.onExit(error);
   };
 
@@ -79,23 +86,32 @@ export function startProcess(options: ProcessOptions): Process {
       const { id, name: callName, args } = message;
       if (!Number.isSafeInteger(id) || typeof callName !== 'string' || !Array.isArray(args)) return;
       log?.debug('proc', `${name}: ${callName}`);
+      const done = options.monitor?.call(callName, args) ?? (() => {});
       try {
         const value = syscall(callName, args);
         if (value instanceof Promise) {
           value.then(
-            (v) => answer(id as number, { ok: true, value: v }),
-            (e) => fail(id as number, callName, e),
+            (v) => {
+              done();
+              answer(id as number, { ok: true, value: v });
+            },
+            (e) => {
+              done();
+              fail(id as number, callName, e);
+            },
           );
         } else {
+          done();
           answer(id as number, { ok: true, value });
         }
       } catch (e) {
+        done();
         fail(id as number, callName, e);
       }
     }
   };
 
-  log?.info('proc', `start ${name}${options.args.length ? ` with ${JSON.stringify(options.args)}` : ''}`);
+  if (!options.monitor) log?.info('proc', `start ${name}${options.args.length ? ` with ${JSON.stringify(options.args)}` : ''}`);
   const { source } = options;
   // A module is told its own name, without the path, as its first argument.
   const shortName = name.slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf(':')) + 1);
