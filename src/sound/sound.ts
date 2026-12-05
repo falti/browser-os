@@ -93,7 +93,7 @@ export class Sound {
     this.log = options.log;
   }
 
-  /** Read anew each time, so that tabs sharing the store agree. Unreadable data counts as none. */
+  /** Read anew each time. Unreadable data counts as none. */
   private settings(): { on: boolean; volume: number } {
     try {
       const kept: unknown = JSON.parse(this.store.get(SOUND_KEY) ?? 'null');

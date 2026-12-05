@@ -260,6 +260,16 @@ export class Shell {
           if (!ask) throw new ShellError('ask: No language model in this system');
           this.wait('ask', () => ask(messages));
         },
+        ping: (target, count) => {
+          const { ping } = this.host;
+          if (!ping) throw new ShellError('ping: No network in this system');
+          this.wait('ping', () => ping(target, count));
+        },
+        talk: (target) => {
+          const { talk } = this.host;
+          if (!talk) throw new ShellError('talk: No network in this system');
+          this.wait('talk', () => talk(target));
+        },
       };
       const ok = command.run(ctx, args) !== false;
 

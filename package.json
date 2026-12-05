@@ -13,6 +13,7 @@
     "build:userland": "node scripts/build-userland.mjs"
   },
   "devDependencies": {
+    "fake-indexeddb": "^6.2.9",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"

@@ -9,8 +9,8 @@ import { FsError } from './errors';
  *   bos:fs:<volume>:i:<id>   inode (name, type, size, ..., children for folders)
  *   bos:fs:<volume>:d:<id>   file contents: the text, or base64 for a binary file
  *
- * Nothing is cached: every call reads the backend, so two tabs on the same
- * localStorage always see the same disk.
+ * Nothing is cached here: every call reads the backend. The persistent backend is itself a
+ * copy in memory of the machine's store (see storage/cached.ts).
  */
 
 export type NodeType = 'file' | 'dir';

@@ -1,14 +1,14 @@
 import type { SysLog } from '../syslog';
 
 /** What a process is: a program of either kind, a compilation, or work of the language model. */
-export type ProcessKind = 'js' | 'wasm' | 'compile' | 'ask' | 'do';
+export type ProcessKind = 'js' | 'wasm' | 'compile' | 'ask' | 'do' | 'ping' | 'talk';
 
 /**
  * What a process does just now, as far as the system can see it from outside: waiting in one
  * of its system calls, or running. A program that sleeps does so inside its sandbox and is
  * shown as running.
  */
-export type ProcessState = 'running' | 'input' | 'window' | 'sound' | 'ai';
+export type ProcessState = 'running' | 'input' | 'window' | 'sound' | 'ai' | 'net';
 
 /** One line of the process table, as plain data. */
 export interface ProcessInfo {
@@ -41,7 +41,7 @@ function waitOf(call: string, args: readonly unknown[]): ProcessState | null {
 }
 
 /** Which wait wins when a process waits for several things at once. */
-const STATE_ORDER: ProcessState[] = ['input', 'window', 'ai', 'sound'];
+const STATE_ORDER: ProcessState[] = ['input', 'window', 'ai', 'net', 'sound'];
 
 /** A process's own handle on its line in the table. Everything after `end()` is ignored. */
 export interface ProcessEntry {
@@ -215,4 +215,5 @@ export const STATE_NAMES: Record<ProcessState, string> = {
   window: 'window',
   sound: 'sound',
   ai: 'thinking',
+  net: 'network',
 };

@@ -1,6 +1,6 @@
 import { FileSystem, Volume } from './fs';
 import { seedVolumes } from './seed';
-import { LocalStorageBackend, MemoryBackend, type StorageBackend } from './storage/backend';
+import { LocalStorageBackend, MemoryBackend, STORAGE_PREFIX, type StorageBackend } from './storage/backend';
 import { LoggingBackend, type SysLog } from './syslog';
 
 const KB = 1024;
@@ -27,8 +27,7 @@ export function createFileSystem(persistent: StorageBackend = new LocalStorageBa
   return fs;
 }
 
-/** Everything Browser OS keeps in a store has a key that starts like this. */
-export const STORAGE_PREFIX = 'bos:';
+export { STORAGE_PREFIX };
 
 /**
  * Back to factory defaults: removes everything Browser OS ever stored (the disks with all

@@ -1,3 +1,6 @@
+/** Everything Browser OS keeps in a store has a key that starts like this. */
+export const STORAGE_PREFIX = 'bos:';
+
 /** A synchronous string key-value store. The filesystem only ever talks to this. */
 export interface StorageBackend {
   get(key: string): string | null;

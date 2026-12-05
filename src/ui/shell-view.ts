@@ -72,7 +72,9 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
   let answer: ((line: string) => void) | null = null;
 
   const showPrompt = () => {
-    prompt.textContent = program ? '' : shell.prompt;
+    // A program that asked at once (talk does) keeps its question.
+    if (!program) prompt.textContent = shell.prompt;
+    else if (!answer) prompt.textContent = '';
     input.setAttribute('aria-label', program ? 'Program input' : 'Command line');
     element.scrollTop = element.scrollHeight;
   };

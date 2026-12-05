@@ -1,5 +1,7 @@
-import { Ai, AiError, megabytes } from '../ai';
+import { Ai, AiError, installedModels, megabytes } from '../ai';
 import { factoryReset } from '../boot';
+import { DEFAULT_MACHINE, hypervisorAddress } from '../storage/machine';
+import { listMachines, readMachine } from '../storage/machines';
 import { Compiler } from '../compiler';
 import { createCompilerWorker } from '../compiler/browser-worker';
 import { FsError, resolvePath, type FileSystem } from '../fs';
@@ -9,8 +11,10 @@ import { MemoryBackend, type StorageBackend } from '../storage/backend';
 import { SysLog } from '../syslog';
 import { buildDoRequest, carryOut, formatDate, quote, Shell, ShellError } from '../shell';
 import { decodePcm, Sound, SoundError } from '../sound';
+import { NetError, Network, ping, talk, type Connection } from '../net';
 import { isWasm } from '../wasm/listing';
 import { createAboutView, type AboutView } from './about';
+import { createConnectView, type ConnectView } from './connect-view';
 import { createAiModelsView } from './ai-models-view';
 import { createChatView } from './chat-view';
 import { diskSummary } from './disk-usage';
@@ -49,6 +53,21 @@ import { windowKey, WindowMemory, type SavedWindow } from './window-memory';
 /** Also what stops a Startup-Sequence that says "newshell" from opening windows forever. */
 const MAX_SHELLS = 8;
 
+/** The language models the other machines of this browser have installed. Never rejects. */
+async function modelsOfOtherMachines(machine: string): Promise<Set<string>> {
+  const keep = new Set<string>();
+  try {
+    for (const other of await listMachines()) {
+      if (other === machine) continue;
+      for (const id of installedModels((await readMachine(other)).get('bos:ai'))) keep.add(id);
+    }
+  } catch {
+    // Unknown: better keep every file than delete one another machine needs.
+    return new Set(['*']);
+  }
+  return keep;
+}
+
 /**
  * Builds the screen: the title bar with its menus, the desktop with its icons, and the windows
  * that were open the last time, or a first Shell. `store` is where the places of windows are
@@ -56,6 +75,8 @@ const MAX_SHELLS = 8;
  * system and the Shells report to and the System Log window shows. `restart` starts the whole
  * system again (the page reloads); a factory reset needs it. `sound` is the sound system the
  * Shells, the programs and the Workbench's own beep use; by default one that is never heard.
+ * `machine` is the name of the machine this is, shown in the About window, and `net` its
+ * network, which `net`, `ping` and `talk` use; by default one that reaches this machine only.
  */
 export function mountDesktop(
   root: HTMLElement,
@@ -64,6 +85,8 @@ export function mountDesktop(
   log: SysLog = new SysLog(),
   restart: () => void = () => {},
   sound: Sound = new Sound({ store, log }),
+  machine = DEFAULT_MACHINE,
+  net: Network = new Network(machine, { log }),
 ): void {
   root.className = 'wb-screen desktop';
   root.innerHTML = `
@@ -92,6 +115,16 @@ export function mountDesktop(
   const processTable = new ProcessTable({ log });
 
   const shells = new Map<ManagedWindow, { shell: Shell; process: number }>();
+
+  /** A network error from `ping` or `talk` as the Shell's message. */
+  const netCall = <T,>(command: string, start: () => T): T => {
+    try {
+      return start();
+    } catch (e) {
+      if (e instanceof NetError) throw new ShellError(`${command}: ${e.message}`);
+      throw e;
+    }
+  };
 
   /**
    * Opens a Shell window, or returns false when there are too many already. `like` asks for
@@ -158,6 +191,41 @@ export function mountDesktop(
             return true;
           },
         },
+        net: { machine: net.machine, links: () => net.linkKinds(), ports: () => net.openPorts() },
+        // Both have the window as a program would; Ctrl+C stops them.
+        ping: (target, count) =>
+          lend('ping', `ping ${target} ${count}`, (io, entry) => {
+            const running = netCall('ping', () => ping(net, target, { count, print: io.print }));
+            const waiting = entry.wait('net');
+            void running.done.then((ok) => {
+              waiting();
+              io.exit(ok ? undefined : `ping: No answer from ${target}`);
+            });
+            return {
+              kill: (reason) => {
+                io.exit(reason);
+                running.stop();
+              },
+            };
+          }),
+        talk: (target) =>
+          lend('talk', `talk ${target}`, (io, entry) => {
+            const running = netCall('talk', () =>
+              talk(net, target, {
+                print: io.print,
+                input: (prompt) => {
+                  const answered = entry.wait('input');
+                  return io.input(prompt).then((line) => (answered(), line));
+                },
+              }),
+            );
+            return {
+              kill: (reason) => {
+                running.stop();
+                io.exit(reason);
+              },
+            };
+          }),
         newShell: () => {
           if (!openShell()) throw new ShellError('Too many Shells');
         },
@@ -377,7 +445,7 @@ export function mountDesktop(
       about.win.activate();
       return;
     }
-    const view = createAboutView(fs, () => about?.win.close());
+    const view = createAboutView(fs, machine, () => about?.win.close());
     const win = windows.open({
       title: 'About',
       content: view.element,
@@ -390,6 +458,49 @@ export function mountDesktop(
       },
     });
     about = { win, view };
+  };
+
+  /** The connections to machines in other browsers, over WebRTC; they end with the page. */
+  const connections = new Set<Connection>();
+  /** The Connect window, where those are made; there is only one, and it is not remembered. */
+  let connect: { win: ManagedWindow; view: ConnectView } | undefined;
+  const openConnect = () => {
+    if (connect) {
+      connect.win.activate();
+      return;
+    }
+    const view = createConnectView({
+      machine,
+      connections: () => [...connections],
+      onConnected: (connection) => {
+        connections.add(connection);
+        net.attach(connection.link);
+        log.info('net', `Connected with ${connection.remote} in another browser`);
+        connection.onClosed = () => {
+          connections.delete(connection);
+          net.detach(connection.link);
+          log.info('net', `Connection with ${connection.remote} ended`);
+          connect?.view.refresh();
+        };
+      },
+      copy: (text) => navigator.clipboard.writeText(text),
+    });
+    const width = 520;
+    const height = 600;
+    const win = windows.open({
+      title: 'Connect',
+      content: view.element,
+      width,
+      height,
+      x: Math.max(0, (area.clientWidth - width) / 2),
+      y: 16,
+      onFocus: view.focus,
+      onClose: () => {
+        view.dispose();
+        connect = undefined;
+      },
+    });
+    connect = { win, view };
   };
 
   /** The AI Models window, where language models are installed; there is only one. */
@@ -787,7 +898,7 @@ export function mountDesktop(
     trash = { win, view };
   };
 
-  /** The store was wiped, here or in another tab: stop touching it and start again. */
+  /** The store was wiped: stop touching it and start again. */
   const startAfresh = () => {
     resetting = true;
     restart();
@@ -795,12 +906,13 @@ export function mountDesktop(
 
   const resetSystem = () => {
     ask('Reset to Factory Defaults', {
-      text: 'Erase every file on System: and Work: and start again as new? This cannot be undone.',
+      text: `Erase every file on System: and Work: of the machine "${machine}" and start it again as new? This cannot be undone.`,
       ok: 'Reset',
       cancel: 'Cancel',
       onOk: () => {
-        // The model files live outside the store; they go first, while the store still says which.
-        const models = ai.hasFiles ? ai.removeAll() : Promise.resolve();
+        // The model files live outside the store and are shared by all machines: those no
+        // other machine has installed go first, while the store still says which.
+        const models = ai.hasFiles ? modelsOfOtherMachines(machine).then((keep) => ai.removeAll(keep)) : Promise.resolve();
         void models.then(() => {
           factoryReset(store, log);
           startAfresh();
@@ -968,6 +1080,8 @@ export function mountDesktop(
         },
         { label: 'AI Models...', run: openAiModels },
         { label: () => (sound.on ? 'Sound Off' : 'Sound On'), run: () => sound.setOn(!sound.on) },
+        { label: 'Connect...', run: openConnect },
+        { label: 'Machines...', run: () => window.open(hypervisorAddress(location.href), '_blank', 'noopener') },
         { label: 'Reset to Factory Defaults...', run: resetSystem },
         { label: 'About...', run: openAbout },
       ],
@@ -1110,13 +1224,6 @@ export function mountDesktop(
     else if (kind === 'hex') openHexEditor(path);
     else openEditor(path);
   };
-  // Another tab changed the disks.
-  window.addEventListener('storage', (event) => {
-    // Another tab reset the system: the disks under this one are gone.
-    if (event.key?.startsWith('bos:seeded:') && event.newValue === null) startAfresh();
-    else update();
-  });
-
   // The desktop's own icons: one for each disk, the Shell and the Trashcan.
   const icons = root.querySelector<HTMLElement>('.desktop__icons')!;
   const desktopItems: LassoItem[] = [

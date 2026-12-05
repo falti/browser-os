@@ -1,6 +1,6 @@
 import vm from 'node:vm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Ai, AI_LIMITS, AiError, checkRequest, MODELS, type AiEngine, type ChatMessage, type GenerateOptions } from '../src/ai';
+import { Ai, AI_LIMITS, AiError, checkRequest, installedModels, MODELS, type AiEngine, type ChatMessage, type GenerateOptions } from '../src/ai';
 import { FileSystem, Volume } from '../src/fs';
 import { createSyscalls, startProcess, SYSCALL_NAMES, type ProcessEnv, type SandboxFactory } from '../src/process';
 import { askSystemPrompt, Shell } from '../src/shell';
@@ -196,6 +196,19 @@ describe('the language model service', () => {
     expect(ai.active()?.id).toBe(big!.id);
     await ai.removeAll();
     expect(engine.files.size).toBe(0);
+  });
+
+  it('keeps on a factory reset the models another machine has installed', async () => {
+    await ai.install(small!.id);
+    await ai.install(big!.id);
+    await ai.removeAll(new Set([big!.id]));
+    expect([...engine.files.keys()]).toEqual([big!.url]);
+  });
+
+  it('reads which models a machine has installed', () => {
+    expect(installedModels(JSON.stringify({ installed: ['a', 3, 'b'], active: 'a' }))).toEqual(['a', 'b']);
+    expect(installedModels('not json')).toEqual([]);
+    expect(installedModels(null)).toEqual([]);
   });
 
   it('gives a program the whole answer, and stops it when the program ends', async () => {
