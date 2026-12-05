@@ -6,8 +6,10 @@ import type { Packet } from './packet';
  * or machines, so a new way to travel (WebRTC) is a new link and nothing else.
  */
 export interface Link {
-  /** What the link is, for `net` and the log: `memory`, `tabs`, ... */
+  /** What the link is, for `net` and the log: `memory`, `tabs`, `webrtc`, ... */
   readonly kind: string;
+  /** How `net` shows it, when there is more to say than the kind (`webrtc to lab`). */
+  readonly label?: string;
   send(packet: Packet): void;
   /** Set by the `Network`: called with whatever arrives. */
   onReceive: ((value: unknown) => void) | null;

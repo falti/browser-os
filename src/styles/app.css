@@ -133,6 +133,59 @@ body {
   background: #000;
 }
 
+/* The Connect window: codes to copy between browsers, and the connections that stand. */
+.connect-view {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+}
+
+.connect-view p {
+  margin: 0;
+}
+
+.connect-view__modes {
+  display: flex;
+  gap: 6px;
+}
+
+.connect-view__modes [aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.connect-view__part {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.connect-view__part label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.connect-view__code {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  word-break: break-all;
+  font-family: var(--font-mono);
+}
+
+.connect-view__connection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 /* Screen title bar and menus. They sit above every window. */
 .screenbar {
   position: relative;

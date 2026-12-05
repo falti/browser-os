@@ -11,9 +11,10 @@ import { MemoryBackend, type StorageBackend } from '../storage/backend';
 import { SysLog } from '../syslog';
 import { buildDoRequest, carryOut, formatDate, quote, Shell, ShellError } from '../shell';
 import { decodePcm, Sound, SoundError } from '../sound';
-import { NetError, Network, ping, talk } from '../net';
+import { NetError, Network, ping, talk, type Connection } from '../net';
 import { isWasm } from '../wasm/listing';
 import { createAboutView, type AboutView } from './about';
+import { createConnectView, type ConnectView } from './connect-view';
 import { createAiModelsView } from './ai-models-view';
 import { createChatView } from './chat-view';
 import { diskSummary } from './disk-usage';
@@ -457,6 +458,49 @@ export function mountDesktop(
       },
     });
     about = { win, view };
+  };
+
+  /** The connections to machines in other browsers, over WebRTC; they end with the page. */
+  const connections = new Set<Connection>();
+  /** The Connect window, where those are made; there is only one, and it is not remembered. */
+  let connect: { win: ManagedWindow; view: ConnectView } | undefined;
+  const openConnect = () => {
+    if (connect) {
+      connect.win.activate();
+      return;
+    }
+    const view = createConnectView({
+      machine,
+      connections: () => [...connections],
+      onConnected: (connection) => {
+        connections.add(connection);
+        net.attach(connection.link);
+        log.info('net', `Connected with ${connection.remote} in another browser`);
+        connection.onClosed = () => {
+          connections.delete(connection);
+          net.detach(connection.link);
+          log.info('net', `Connection with ${connection.remote} ended`);
+          connect?.view.refresh();
+        };
+      },
+      copy: (text) => navigator.clipboard.writeText(text),
+    });
+    const width = 520;
+    const height = 600;
+    const win = windows.open({
+      title: 'Connect',
+      content: view.element,
+      width,
+      height,
+      x: Math.max(0, (area.clientWidth - width) / 2),
+      y: 16,
+      onFocus: view.focus,
+      onClose: () => {
+        view.dispose();
+        connect = undefined;
+      },
+    });
+    connect = { win, view };
   };
 
   /** The AI Models window, where language models are installed; there is only one. */
@@ -1036,6 +1080,7 @@ export function mountDesktop(
         },
         { label: 'AI Models...', run: openAiModels },
         { label: () => (sound.on ? 'Sound Off' : 'Sound On'), run: () => sound.setOn(!sound.on) },
+        { label: 'Connect...', run: openConnect },
         { label: 'Machines...', run: () => window.open(hypervisorAddress(location.href), '_blank', 'noopener') },
         { label: 'Reset to Factory Defaults...', run: resetSystem },
         { label: 'About...', run: openAbout },

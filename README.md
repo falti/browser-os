@@ -30,7 +30,9 @@ ping *            which machines are there
 talk lab          type lines to lab and read its answers; run "talk default" on lab too
 ```
 
-`talk` ends with Ctrl+C. A machine that is not talking says so, and so does a name no machine answers to. Packets carry text only and travel between tabs of this browser; nothing leaves your computer.
+`talk` ends with Ctrl+C. A machine that is not talking says so, and so does a name no machine answers to. Packets carry text only.
+
+Between the tabs of this browser nothing leaves your computer. To reach a machine in another browser, on this computer or another, choose **Connect...** in the Workbench menu. One side presses Invite and Make Invitation and sends the code to the other side by any means (chat, mail); the other side chooses Join, pastes it, presses Answer and sends its answer back; pasted on the first side, it connects the two over WebRTC, directly from browser to browser. After that `ping`, `talk` and `net` work across it as within one browser, and Disconnect ends it. No server of ours is involved. Without help the two browsers find each other only on the same network; the checkbox for Google's public STUN server gets through most home routers, but tells Google your address. There is no relay server, so some company networks cannot be crossed. The two machines must have different names, and a connection reaches only the machine at its other end, not the other machines of that browser. Connections end when the window's machine is reloaded or closed.
 
 ## Programs
 

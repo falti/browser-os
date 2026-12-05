@@ -62,12 +62,19 @@ export class Network {
   attach(link: Link): void {
     this.links.add(link);
     link.onReceive = (value) => this.receive(value);
-    this.log?.info('net', `${this.machine} on the ${link.kind} link`);
+    this.log?.info('net', `${this.machine} on the ${link.label ?? link.kind} link`);
   }
 
-  /** The kinds of the links this machine is on. */
+  /** Takes a link off this machine (one that closed). It is not closed here. */
+  detach(link: Link): void {
+    if (!this.links.delete(link)) return;
+    link.onReceive = null;
+    this.log?.info('net', `${this.machine} off the ${link.label ?? link.kind} link`);
+  }
+
+  /** The links this machine is on, as `net` shows them. */
   linkKinds(): string[] {
-    return [...this.links].map((link) => link.kind);
+    return [...this.links].map((link) => link.label ?? link.kind);
   }
 
   /** The ports open now, in order. */
