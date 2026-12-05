@@ -712,6 +712,14 @@ body {
   user-select: none;
 }
 
+/* The machine's name, beside the clock at the right end of the screen title bar. */
+.screenbar__machine {
+  flex: none;
+  margin-left: auto;
+  padding: 0 8px;
+  white-space: pre;
+}
+
 /* The clock at the right end of the screen title bar. */
 .screenbar__clock {
   flex: none;

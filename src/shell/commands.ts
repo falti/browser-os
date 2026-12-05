@@ -512,7 +512,7 @@ export const COMMANDS = new Map<string, Command>(
         for (const model of ctx.host.ai.list()) {
           ctx.print(`${model.active ? '*' : ' '} ${model.id.padEnd(14)} ${model.size.padStart(7)}  ${model.state.padEnd(16)} ${model.name}, ${model.licence}`);
         }
-        ctx.print('Install a model with AI Models... in the Workbench menu. * answers.');
+        ctx.print('Install a model with AI Models... in the Tools menu. * answers.');
       },
     },
 

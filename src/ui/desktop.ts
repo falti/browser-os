@@ -1068,22 +1068,14 @@ export function mountDesktop(
     {
       title: 'Workbench',
       items: [
-        { label: 'New Shell', shortcut: 'S', enabled: () => processes.size < MAX_SHELLS, run: openShell },
-        { label: 'Empty Trashcan...', enabled: () => listTrash(fs).length > 0, run: emptyTrashcan },
-        { label: 'System Log', run: openSysLog },
-        { label: 'Process Monitor', shortcut: 'P', run: openProcessMonitor },
-        { label: 'Chat', shortcut: 'J', run: openChat },
-        {
-          label: 'AI Shell',
-          enabled: () => processes.size < MAX_SHELLS,
-          run: () => openShell({ run: 'aishell on' }),
-        },
-        { label: 'AI Models...', run: openAiModels },
-        { label: () => (sound.on ? 'Sound Off' : 'Sound On'), run: () => sound.setOn(!sound.on) },
-        { label: 'Connect...', run: openConnect },
-        { label: 'Machines...', run: () => window.open(hypervisorAddress(location.href), '_blank', 'noopener') },
-        { label: 'Reset to Factory Defaults...', run: resetSystem },
         { label: 'About...', run: openAbout },
+        'separator',
+        { label: 'Machines...', run: () => window.open(hypervisorAddress(location.href), '_blank', 'noopener') },
+        { label: 'Connect...', run: openConnect },
+        'separator',
+        { label: () => (sound.on ? 'Sound Off' : 'Sound On'), run: () => sound.setOn(!sound.on) },
+        'separator',
+        { label: 'Reset to Factory Defaults...', run: resetSystem },
       ],
     },
     {
@@ -1098,14 +1090,6 @@ export function mountDesktop(
         { label: 'Close', shortcut: 'K', enabled: hasActive, run: () => windows.closeActive() },
         'separator',
         { label: 'Clean up', enabled: () => windows.count > 0, run: () => windows.cleanUp() },
-      ],
-    },
-    {
-      title: 'Editor',
-      items: [
-        { label: 'New', run: () => openEditor(null) },
-        { label: 'Save', shortcut: 'W', enabled: () => activeEditor() !== null, run: withEditor(save) },
-        { label: 'Save as...', enabled: () => activeEditor() !== null, run: withEditor(saveAs) },
       ],
     },
     {
@@ -1146,6 +1130,33 @@ export function mountDesktop(
           run: () => toTrash(selectedForTrash().map((e) => e.path)),
         },
         { label: 'Delete...', enabled: () => selectedEntries().length > 0, run: deleteSelected },
+        'separator',
+        { label: 'Empty Trashcan...', enabled: () => listTrash(fs).length > 0, run: emptyTrashcan },
+      ],
+    },
+    {
+      title: 'Editor',
+      items: [
+        { label: 'New', run: () => openEditor(null) },
+        { label: 'Save', shortcut: 'W', enabled: () => activeEditor() !== null, run: withEditor(save) },
+        { label: 'Save as...', enabled: () => activeEditor() !== null, run: withEditor(saveAs) },
+      ],
+    },
+    {
+      title: 'Tools',
+      items: [
+        { label: 'New Shell', shortcut: 'S', enabled: () => processes.size < MAX_SHELLS, run: openShell },
+        {
+          label: 'AI Shell',
+          enabled: () => processes.size < MAX_SHELLS,
+          run: () => openShell({ run: 'aishell on' }),
+        },
+        'separator',
+        { label: 'Chat', shortcut: 'J', run: openChat },
+        { label: 'AI Models...', run: openAiModels },
+        'separator',
+        { label: 'Process Monitor', shortcut: 'P', run: openProcessMonitor },
+        { label: 'System Log', run: openSysLog },
       ],
     },
   ];
@@ -1153,10 +1164,14 @@ export function mountDesktop(
     onClose: () => windows.focusActive(),
   });
 
-  // The system date and time, at the right end of the title bar; it stays while the menus show.
+  // The machine's name and the system date and time, at the right end of the title bar; they
+  // stay while the menus show, so it is always plain which machine this is.
+  const machineName = document.createElement('span');
+  machineName.className = 'screenbar__machine';
+  machineName.textContent = `Machine: ${machine}`;
   const clock = document.createElement('time');
   clock.className = 'screenbar__clock';
-  root.querySelector('.screenbar')!.append(clock);
+  root.querySelector('.screenbar')!.append(machineName, clock);
   const tick = () => {
     const now = Date.now();
     clock.dateTime = new Date(now).toISOString();
