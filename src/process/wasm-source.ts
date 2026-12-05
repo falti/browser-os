@@ -18,7 +18,8 @@ import { buildWorkerCode, type ProgramConfig } from './worker-source';
  *     AmigaDOS paths ("Work:Notes", "/" for the parent); "." and ".." work as well.
  *   - An open file is held whole in memory and written back when it is closed or the
  *     program ends.
- *   - Beyond WASI there is the import module "bos": sound, windows and the language model.
+ *   - Beyond WASI there is the import module "bos": sound, windows, the language model and
+ *     the process table (to read).
  *
  * Like the bootstrap it is kept as text, and must not contain a backtick.
  */
@@ -472,6 +473,19 @@ const bos = {
     const answer = await ai.ask(string(ptr, length), maxTokens > 0 ? { maxTokens } : undefined);
     const bytes = encoder.encode(answer).subarray(0, capacity);
     mem().set(bytes, answerPtr);
+    view().setUint32(usedPtr, bytes.length, true);
+  }),
+
+  // The process table, to read: one line for each process, oldest first, its words
+  // separated by one blank, the command line last because it may hold blanks itself:
+  //   <pid> <shell> <state> <seconds running> <1 for the program itself, else 0> <kind> <command>
+  // Written to the buffer (cut off at its size), its length in bytes to usedPtr.
+  proc_list: waiting(async (ptr, capacity, usedPtr) => {
+    const now = Date.now();
+    const lines = (await proc.list()).map((p) =>
+      [p.pid, p.shell, p.state, Math.max(0, Math.floor((now - p.started) / 1000)), p.self ? 1 : 0, p.kind, p.command].join(' '));
+    const bytes = encoder.encode(lines.join('\n')).subarray(0, capacity);
+    mem().set(bytes, ptr);
     view().setUint32(usedPtr, bytes.length, true);
   }),
 };

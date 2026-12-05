@@ -3,7 +3,7 @@ import { factoryReset } from '../boot';
 import { Compiler } from '../compiler';
 import { createCompilerWorker } from '../compiler/browser-worker';
 import { FsError, resolvePath, type FileSystem } from '../fs';
-import { createSandbox, startProcess } from '../process';
+import { createSandbox, ProcessTable, startProcess, STATE_NAMES, type ProcessEntry, type ProcessInfo, type ProcessKind } from '../process';
 import { STARTUP_SEQUENCE } from '../seed';
 import { MemoryBackend, type StorageBackend } from '../storage/backend';
 import { SysLog } from '../syslog';
@@ -40,7 +40,8 @@ import { mountMenuBar, type Menu } from './menu';
 import { createProgramView } from './program-view';
 import { ProgramWindows, type SurfaceOpener } from './program-windows';
 import { createRequester, type RequesterOptions } from './requester';
-import { createShellView } from './shell-view';
+import { createProcessView } from './process-view';
+import { createShellView, type ProgramIO } from './shell-view';
 import { emptyTrash, isInTrash, isTrashDrawer, listTrash, moveToTrash, TRASH_TARGET } from './trash';
 import { WindowManager, type ManagedWindow } from './window-manager';
 import { windowKey, WindowMemory, type SavedWindow } from './window-memory';
@@ -87,6 +88,8 @@ export function mountDesktop(
 
   /** Process numbers in use; a closed Shell's number is handed out again, as on the Amiga. */
   const processes = new Set<number>();
+  /** Everything that runs in any Shell: programs, compilations, answers of the language model. */
+  const processTable = new ProcessTable({ log });
 
   const shells = new Map<ManagedWindow, { shell: Shell; process: number }>();
 
@@ -103,12 +106,58 @@ export function mountDesktop(
     const isDrawer = (path: string) => fs.exists(path) && fs.stat(path).type === 'dir';
 
     let win: ManagedWindow | undefined;
+    /**
+     * Lends the window to something that runs on, as `view.runProgram` does, and keeps it in
+     * the process table meanwhile. The entry goes when the window hears of the end, and is
+     * stopped the way Ctrl+C stops it, so `kill` and the Process Monitor clean up alike.
+     */
+    const lend = (kind: ProcessKind, command: string, start: (io: ProgramIO, entry: ProcessEntry) => { kill(reason?: string): void }) =>
+      view.runProgram((io) => {
+        const entry = processTable.start({ kind, command, shell: process });
+        const counted: ProgramIO = {
+          ...io,
+          print: (text) => {
+            entry.printed(text.split('\n').length);
+            io.print(text);
+          },
+          write: (text) => {
+            const ends = text.split('\n').length - 1;
+            if (ends > 0) entry.printed(ends);
+            io.write(text);
+          },
+          exit: (error, then) => {
+            entry.end(error);
+            io.exit(error, then);
+          },
+        };
+        let handle;
+        try {
+          handle = start(counted, entry);
+        } catch (e) {
+          entry.end(e instanceof Error ? e.message : String(e));
+          throw e;
+        }
+        entry.setStopper((reason) => handle.kill(reason));
+        return handle;
+      });
     const shell = new Shell(fs, {
       cwd: like.cwd !== undefined && isDrawer(like.cwd) ? like.cwd : 'Work:',
       process,
       log,
       host: {
         sound,
+        processes: {
+          list: () => processTable.list().map((p) => ({ ...p, state: STATE_NAMES[p.state] })),
+          kill: (pid) => {
+            const target = processTable.get(pid);
+            if (!target) return false;
+            // Only a program's own system() call (or a `do`) reaches here while this Shell
+            // runs something; it is stopped once that call is over, not in the middle of it.
+            if (target.shell === process) queueMicrotask(() => processTable.kill(pid));
+            else processTable.kill(pid);
+            return true;
+          },
+        },
         newShell: () => {
           if (!openShell()) throw new ShellError('Too many Shells');
         },
@@ -118,7 +167,7 @@ export function mountDesktop(
         // The compiler has the window as a program would: its messages show as they come
         // and Ctrl+C stops it.
         compile: (source, output) =>
-          view.runProgram((io) =>
+          lend('compile', `${/\.wat$/i.test(source) ? 'assemble' : 'compile'} ${source}`, (io) =>
             compiler.start({
               source,
               output,
@@ -150,7 +199,7 @@ export function mountDesktop(
         },
         // An answer has the window as a program would: it shows as it comes, Ctrl+C stops it.
         ask: (messages) =>
-          view.runProgram((io) => {
+          lend('ask', `ask ${messages[messages.length - 1]?.content ?? ''}`, (io, entry) => {
             let answer;
             try {
               answer = ai.ask({ messages, maxTokens: 512 }, { onText: io.write, onNotice: io.print });
@@ -158,16 +207,17 @@ export function mountDesktop(
               if (e instanceof AiError) throw new ShellError(`ask: ${e.message}`);
               throw e;
             }
+            const thought = entry.wait('ai');
             answer.done.then(
-              () => io.exit(),
-              (e: unknown) => io.exit(e instanceof Error ? e.message : String(e)),
+              () => (thought(), io.exit()),
+              (e: unknown) => (thought(), io.exit(e instanceof Error ? e.message : String(e))),
             );
             return { kill: (reason) => answer.stop(reason) };
           }),
         // Plain words become command lines: the model's answer is held to them by a grammar,
         // and they run in this Shell while the window is still lent to the `do`.
         do: (request, { confirm }) =>
-          view.runProgram((io) => {
+          lend('do', `do ${request}`, (io, entry) => {
             const { messages, grammar } = buildDoRequest(fs, shell.cwd, request);
             let text = '';
             let answer;
@@ -177,8 +227,17 @@ export function mountDesktop(
               if (e instanceof AiError) throw new ShellError(`do: ${e.message}`);
               throw e;
             }
-            const doIO = { echo: io.echo, print: io.print, confirm: (q: string) => io.input(q).then((a) => /^y/i.test(a.trim())) };
+            const doIO = {
+              echo: io.echo,
+              print: io.print,
+              confirm: (q: string) => {
+                const answered = entry.wait('input');
+                return io.input(q).then((a) => (answered(), /^y/i.test(a.trim())));
+              },
+            };
+            const thought = entry.wait('ai');
             answer.done
+              .finally(thought)
               .then(() => carryOut(shell, text, doIO, { confirm }))
               .then(
                 ({ error, rest }) => {
@@ -195,9 +254,24 @@ export function mountDesktop(
             };
           }),
         runProgram: (path, source, args) =>
-          view.runProgram((io) => {
-            const programWindows = new ProgramWindows(openProgramWindow);
-            const programSound = sound.client(baseName(path));
+          lend(typeof source === 'string' ? 'js' : 'wasm', [path, ...args.map((arg) => (/^[^\s"*;]+$/.test(arg) ? arg : quote(arg)))].join(' '), (io, entry) => {
+            // The table counts the program's windows as they open and close, by whoever.
+            const programWindows: ProgramWindows = new ProgramWindows((spec, onEvent, onClosed) =>
+              openProgramWindow(spec, onEvent, () => {
+                onClosed();
+                entry.setWindows(programWindows.count);
+              }),
+            );
+            const clientSound = sound.client(baseName(path));
+            const programSound = {
+              ...clientSound,
+              play: (...tune: Parameters<typeof clientSound.play>) => {
+                const over = entry.sounding(tune[1]);
+                const played = clientSound.play(...tune);
+                played.then(over, over);
+                return played;
+              },
+            };
             const programAi = ai.client();
             return startProcess({
               name: path,
@@ -213,6 +287,17 @@ export function mountDesktop(
                 sound: programSound,
                 ai: programAi,
                 name: baseName(path),
+                processes: () => processTable.list(),
+                pid: entry.pid,
+              },
+              monitor: {
+                call: (name, callArgs) => {
+                  const done = entry.call(name, callArgs);
+                  return () => {
+                    done();
+                    entry.setWindows(programWindows.count);
+                  };
+                },
               },
               sandbox: createSandbox,
               onExit: (error) => {
@@ -372,6 +457,39 @@ export function mountDesktop(
       },
     });
   };
+
+  /** The Process Monitor window: what runs, kept up to date, with a way to stop it; there is only one. */
+  let procmon: ManagedWindow | undefined;
+  const openProcessMonitor = () => {
+    if (procmon) {
+      procmon.activate();
+      return;
+    }
+    const view = createProcessView(processTable, stopProcess);
+    procmon = windows.open({
+      title: 'Process Monitor',
+      content: view.element,
+      width: 640,
+      height: 280,
+      ...placeOf({ kind: 'processes' }),
+      onFocus: view.focus,
+      onClose: () => {
+        view.dispose();
+        procmon = undefined;
+      },
+    });
+  };
+
+  /** Asks, then stops a process as Ctrl+C in its Shell would. */
+  const stopProcess = (target: ProcessInfo) =>
+    ask('Stop Process', {
+      text: `Stop process ${target.pid} in Shell ${target.shell}, ${target.command}?`,
+      ok: 'Stop',
+      cancel: 'Cancel',
+      onOk: () => {
+        processTable.kill(target.pid);
+      },
+    });
 
   /** Opens a requester in the middle of the desktop. It closes on Cancel, or when onOk has no complaint. */
   const ask = (title: string, options: Omit<RequesterOptions, 'onCancel'>) => {
@@ -841,6 +959,7 @@ export function mountDesktop(
         { label: 'New Shell', shortcut: 'S', enabled: () => processes.size < MAX_SHELLS, run: openShell },
         { label: 'Empty Trashcan...', enabled: () => listTrash(fs).length > 0, run: emptyTrashcan },
         { label: 'System Log', run: openSysLog },
+        { label: 'Process Monitor', shortcut: 'P', run: openProcessMonitor },
         { label: 'Chat', shortcut: 'J', run: openChat },
         {
           label: 'AI Shell',
@@ -958,6 +1077,7 @@ export function mountDesktop(
     if (trash?.win === win) return { kind: 'trash' };
     if (about?.win === win) return { kind: 'about' };
     if (syslog === win) return { kind: 'syslog' };
+    if (procmon === win) return { kind: 'processes' };
     if (aiModels === win) return { kind: 'ai-models' };
     if (chat === win) return { kind: 'chat' };
     return null;
@@ -981,6 +1101,7 @@ export function mountDesktop(
     else if (kind === 'trash') openTrash();
     else if (kind === 'about') openAbout();
     else if (kind === 'syslog') openSysLog();
+    else if (kind === 'processes') openProcessMonitor();
     else if (kind === 'ai-models') openAiModels();
     else if (kind === 'chat') openChat();
     else if (path === undefined || !fs.exists(path)) return;

@@ -3,7 +3,7 @@ import type { Rect } from './window-stack';
 
 /** A window that can be opened again after a reload. */
 export interface SavedWindow {
-  kind: 'shell' | 'drawer' | 'trash' | 'about' | 'editor' | 'hex' | 'syslog' | 'ai-models' | 'chat';
+  kind: 'shell' | 'drawer' | 'trash' | 'about' | 'editor' | 'hex' | 'syslog' | 'processes' | 'ai-models' | 'chat';
   /** The drawer shown, the file edited, or a Shell's current directory. */
   path?: string;
   /** A Shell's process number. */
@@ -39,7 +39,7 @@ const isRect = (value: unknown): value is Rect =>
   value !== null &&
   (['x', 'y', 'width', 'height'] as const).every((k) => Number.isFinite((value as Record<string, unknown>)[k]));
 
-const KINDS: SavedWindow['kind'][] = ['shell', 'drawer', 'trash', 'about', 'editor', 'hex', 'syslog', 'ai-models', 'chat'];
+const KINDS: SavedWindow['kind'][] = ['shell', 'drawer', 'trash', 'about', 'editor', 'hex', 'syslog', 'processes', 'ai-models', 'chat'];
 
 /**
  * Remembers across reloads where each window was and which windows were open. Kept in one

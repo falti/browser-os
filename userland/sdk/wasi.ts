@@ -69,3 +69,6 @@ export declare function sound_stop(channel: i32): i32;
 // @ts-ignore: decorator
 @external("bos", "sound_sample")
 export declare function sound_sample(slot: i32, data: usize, length: i32, rate: i32, loop: i32): i32;
+// @ts-ignore: decorator
+@external("bos", "proc_list")
+export declare function proc_list(buffer: usize, size: i32, used: usize): i32;

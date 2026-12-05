@@ -135,7 +135,8 @@ export function readAnswer(text: string): { lines: string[]; notes: string[] } {
 
 /**
  * Whether a line destroys something and should be agreed to first: deleting, renaming
- * (which moves and may replace), or writing over a file that is there with ">".
+ * (which moves and may replace), stopping a process, or writing over a file that is there
+ * with ">".
  */
 export function isDestructive(line: string, fs: FileSystem, cwd: string): boolean {
   let tokens;
@@ -144,7 +145,7 @@ export function isDestructive(line: string, fs: FileSystem, cwd: string): boolea
   } catch {
     return false; // the Shell will refuse it anyway
   }
-  if (['delete', 'rename'].includes(commandOf(line))) return true;
+  if (['delete', 'rename', 'kill'].includes(commandOf(line))) return true;
   return tokens.some((token, i) => {
     if (token.quoted || !token.text.startsWith('>') || token.text.startsWith('>>')) return false;
     const target = token.text.slice(1) || tokens[i + 1]?.text;

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { FileSystem, fromBase64, Volume } from '../src/fs';
-import { createSyscalls, startProcess, type ProcessEnv } from '../src/process';
+import { createSyscalls, ProcessTable, startProcess, type ProcessEnv } from '../src/process';
 import { PROGRAMS as SEEDED } from '../src/seed-programs.generated';
 import { Shell } from '../src/shell';
 import { MemoryBackend } from '../src/storage/backend';
@@ -44,6 +44,7 @@ function run(image: Uint8Array, args: string[] = [], sandbox = nodeSandbox(), na
 const hello = fromBase64(SEEDED.Hello!);
 const count = fromBase64(SEEDED.Count!);
 const files = fromBase64(FIXTURES.Files!);
+const procs = fromBase64(FIXTURES.Procs!);
 
 describe('a WebAssembly program', () => {
   it('gets its arguments, prints line by line and lists the current directory', async () => {
@@ -165,5 +166,21 @@ describe('the byte system calls', () => {
       expect(() => call('fs.writeBytes', ['blob', bad])).toThrow('content must be a Uint8Array');
     }
     expect(fs.readBytes('RAM:Box/blob')).toEqual(Uint8Array.of(0, 255, 7));
+  });
+});
+
+describe('the process table from WebAssembly', () => {
+  it('lists every process with the program itself marked, the command line whole', async () => {
+    const table = new ProcessTable({ now: () => Date.now() - 65_000 });
+    table.start({ kind: 'js', command: 'RAM:Box/Tune.js "two words"', shell: 2 }).call('input', []);
+    const me = table.start({ kind: 'wasm', command: 'RAM:Box/Procs.wasm', shell: 1 });
+    env = { ...env, processes: () => table.list(), pid: me.pid };
+    expect(await run(procs, [], nodeSandbox(), 'RAM:Box/Procs.wasm')).toBeUndefined();
+    expect(printed).toEqual(['1|2|input|65|other|js|RAM:Box/Tune.js "two words"', '2|1|running|65|self|wasm|RAM:Box/Procs.wasm', 'done']);
+  });
+
+  it('is refused politely without a table', async () => {
+    expect(await run(procs, [], nodeSandbox(), 'RAM:Box/Procs.wasm')).toBeUndefined();
+    expect(printed).toEqual(['no table: 28']);
   });
 });

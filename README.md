@@ -42,6 +42,17 @@ assemble Projects/Greet.wat
 run Projects/Greet.wasm
 ```
 
+### Processes
+
+Everything that runs on in a Shell is a process with a number: programs, compilations, and answers of the language model. `ps` (or `status`) lists them, with the Shell each runs in, what it waits for (`input`, `window`, `sound`, `thinking`, or `running`) and how long it has run; `ps -l` adds its system calls, lines printed, windows and sound channels. `kill <pid>` (or `break`) stops one as Ctrl+C in its Shell would: its windows close, its sound ends, and a script that waited for it stops.
+
+```
+ps
+kill 3
+```
+
+**Process Monitor** in the Workbench menu (Alt+P) shows the same table as it changes; select a line and choose Stop... (or press Delete) to stop it. A program can read the table, its own line marked, but cannot stop anything with it: `await proc.list()` in JavaScript, `processes()` from `"sys"` in AssemblyScript.
+
 The text editor colours JavaScript, TypeScript and WebAssembly text (`.js`, `.ts`, `.wat`): comments, strings, numbers, keywords and types, and in WebAssembly text also instructions and `$names`.
 
 And a hex editor for the bytes of any file: `hex Projects/Greet.wasm`, or Edit Bytes in the Icons menu. A file that is not text opens in it by double click. Typing overwrites, in hexadecimal on the left and as characters on the right; the Insert checkbox makes it insert, and Ctrl+S or Cmd+S saves. When the file is a WebAssembly program, a listing below the bytes shows what they mean, down to each instruction (`local.get 0`, `i32.add`, `call 3  ;; fd_write`): move through the bytes and the listing follows, choose a line and the cursor jumps to its bytes, change a byte and the listing is read again.

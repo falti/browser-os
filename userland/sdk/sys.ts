@@ -311,3 +311,55 @@ export function stopSound(channel: i32 = -1): void {
 export function setSample(slot: i32, ptr: usize, length: i32, rate: i32, loop: bool = false): bool {
   return check(wasi.sound_sample(slot, ptr, length, rate, loop ? 1 : 0));
 }
+
+// Processes. The system's process table, to read only: what runs in every Shell, this
+// program among it. A program cannot stop another.
+
+/** One running process. */
+export class Process {
+  pid: i32 = 0;
+  /** The number of the Shell it runs in. */
+  shell: i32 = 0;
+  /** "running", or what it waits for: "input", "window", "sound", "ai". */
+  state: string = "";
+  /** How long it has run. */
+  seconds: i32 = 0;
+  /** True for this program itself. */
+  self: bool = false;
+  /** "js", "wasm", "compile", "ask" or "do". */
+  kind: string = "";
+  command: string = "";
+}
+
+const PROC_BUFFER = 16 * 1024;
+
+/** Every running process, oldest first; null when the system keeps no table. */
+export function processes(): Process[] | null {
+  const buffer = heap.alloc(PROC_BUFFER);
+  if (!check(wasi.proc_list(buffer, PROC_BUFFER, slot))) {
+    heap.free(buffer);
+    return null;
+  }
+  const text = String.UTF8.decodeUnsafe(buffer, load<u32>(slot));
+  heap.free(buffer);
+  const result: Process[] = [];
+  if (text.length == 0) return result;
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const words = lines[i].split(" ", 7);
+    if (words.length < 7) continue;
+    const p = new Process();
+    p.pid = I32.parseInt(words[0]);
+    p.shell = I32.parseInt(words[1]);
+    p.state = words[2];
+    p.seconds = I32.parseInt(words[3]);
+    p.self = words[4] == "1";
+    p.kind = words[5];
+    // The command is the rest of the line, blanks and all.
+    let at = 0;
+    for (let w = 0; w < 6; w++) at += words[w].length + 1;
+    p.command = lines[i].substring(at);
+    result.push(p);
+  }
+  return result;
+}
