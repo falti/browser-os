@@ -99,10 +99,24 @@ const __bosMain = (() => {
     sample: (slot, data, options) => call('sound.sample', slot, data === undefined ? null : data,
       options && options.rate !== undefined ? options.rate : 8000, Boolean(options && options.loop)),
   });
+  // The language model, if one is installed: a question (text, or a conversation as a list
+  // of { role, content }) in, the whole answer as text out.
+  const ai = Object.freeze({
+    ask: (question, options) => {
+      const messages = typeof question === 'string' ? [{ role: 'user', content: question }] : question;
+      const system = options && options.system;
+      return call('ai.ask', {
+        messages: system === undefined ? messages : [{ role: 'system', content: system }].concat(messages),
+        maxTokens: options && options.maxTokens,
+        temperature: options && options.temperature,
+      });
+    },
+  });
   const api = {
     print,
     openWindow,
     sound,
+    ai,
     input: (prompt) => { flush(); return call('input', prompt === undefined ? '' : String(prompt)); },
     system: (line) => { flush(); return call('system', line); },
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -157,7 +171,7 @@ const __bosMain = (() => {
     lineOffset = config.lineOffset;
     api.exit = () => { end(); return new Promise(() => {}); };
     Promise.resolve()
-      .then(() => main(config.args, config.cwd, api.print, api.input, api.fs, api.sleep, api.system, api.exit, api.openWindow, api.sound))
+      .then(() => main(config.args, config.cwd, api.print, api.input, api.fs, api.sleep, api.system, api.exit, api.openWindow, api.sound, api.ai))
       .then(() => end(), (e) => end(explain(e, config.lineOffset)));
   };
 })();
@@ -171,7 +185,7 @@ export interface ProgramConfig {
 }
 
 /** What a program sees besides the language itself, in the order they are handed in. */
-export const PROGRAM_GLOBALS = ['args', 'cwd', 'print', 'input', 'fs', 'sleep', 'system', 'exit', 'openWindow', 'sound'] as const;
+export const PROGRAM_GLOBALS = ['args', 'cwd', 'print', 'input', 'fs', 'sleep', 'system', 'exit', 'openWindow', 'sound', 'ai'] as const;
 
 const HEAD = `__bosMain(async function (${PROGRAM_GLOBALS.join(', ')}) {\n"use strict";\n`;
 

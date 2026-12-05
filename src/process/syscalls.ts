@@ -1,3 +1,4 @@
+import { AiError, checkRequest, type AiRequest } from '../ai/service';
 import { FsError, resolvePath, type FileSystem } from '../fs';
 import { checkChannel, checkSample, checkSlot, checkStart, checkTune, SoundError, type Note, type Sample } from '../sound/tune';
 import { GadgetError, parseContent, parseTitle, parseWindowSpec, type Gadget, type WindowEvent, type WindowSpec } from './gadgets';
@@ -43,6 +44,15 @@ export interface SoundHost {
   setSample(slot: number, sample: Sample | null): void;
 }
 
+/**
+ * The language model as one program has it: an answer that ends with the program. What is
+ * handed in here has been checked already.
+ */
+export interface AiHost {
+  /** Resolves with the whole answer; rejects with an AiError. */
+  ask(request: Required<AiRequest>): Promise<string>;
+}
+
 /** What a running program is given by the system around it. */
 export interface ProcessEnv {
   fs: FileSystem;
@@ -58,6 +68,8 @@ export interface ProcessEnv {
   windows?: WindowHost;
   /** Without it, programs cannot make sound. */
   sound?: SoundHost;
+  /** Without it, programs cannot ask the language model. */
+  ai?: AiHost;
   /** The title of a window that names none; usually the program's name. */
   name?: string;
 }
@@ -108,6 +120,10 @@ export function createSyscalls(env: ProcessEnv): (name: string, args: unknown[])
     if (!env.sound) throw new SyscallError('No sound system');
     return env.sound;
   };
+  const ai = (): AiHost => {
+    if (!env.ai) throw new SyscallError('No language model in this system');
+    return env.ai;
+  };
   const mustBeOpen = (there: boolean) => {
     if (!there) throw new SyscallError('The window is closed');
   };
@@ -147,6 +163,10 @@ export function createSyscalls(env: ProcessEnv): (name: string, args: unknown[])
     'sound.stop': (channel) => sound().stop(channel === undefined ? undefined : checkChannel(channel)),
     'sound.sample': (slot, data, rate, loop) =>
       sound().setSample(checkSlot(slot), data === null ? null : checkSample(data, rate, loop)),
+
+    // Text in, text out: a conversation of bounded length, and an answer of at most
+    // AI_LIMITS.maxTokens tokens.
+    'ai.ask': (request) => ai().ask(checkRequest(request)),
   };
 
   return (name, args) => {
@@ -180,10 +200,11 @@ export const SYSCALL_NAMES = [
   'sound.play',
   'sound.stop',
   'sound.sample',
+  'ai.ask',
 ] as const;
 
 /** How a failed call is told to the program: a code it can test and a message to show. */
 export function describeFailure(e: unknown): { code: string; message: string } | null {
-  if (e instanceof FsError || e instanceof SyscallError || e instanceof GadgetError || e instanceof SoundError) return { code: e.code, message: e.message };
+  if (e instanceof FsError || e instanceof SyscallError || e instanceof GadgetError || e instanceof SoundError || e instanceof AiError) return { code: e.code, message: e.message };
   return null;
 }

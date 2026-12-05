@@ -10,8 +10,8 @@ A sandbox operating system like Commodore Amiga Workbench that lives in the brow
 |---|---|
 | ![The text editor with a TypeScript source in colours, and the Shell compiling and running it](docs/screenshots/editor.png) | ![The hex editor on a WebAssembly program, with the listing of its instructions below the bytes](docs/screenshots/hex-editor.png) |
 | Write a program, compile it and run it, all inside the system. | The hex editor shows what the bytes of a program mean. |
-| ![The Tracker playing a song on four channels](docs/screenshots/tracker.png) | |
-| A four-channel music tracker, written by hand in WebAssembly text. | |
+| ![The Tracker playing a song on four channels](docs/screenshots/tracker.png) | ![A Shell where the language model answers with the commands copy and makedir, and the Chat window with a haiku about floppy disks](docs/screenshots/ai-chat.png) |
+| A four-channel music tracker, written by hand in WebAssembly text. | A small language model on your own computer, in the Shell and in a chat. |
 
 ## Programs
 
@@ -74,6 +74,30 @@ play Dump.bin raw 11025
 A recording may hold up to 1 MB and last up to 60 seconds. The files are read by Browser OS itself, never by the browser's own decoders, so nothing else (MP3, 16-bit WAV, compressed 8SVX) plays.
 
 The browser allows no sound before the first click or key press; until then tunes play in silence. Not built yet: effects and envelopes, stereo, MOD files, a volume gadget. Safari was not tried.
+
+## Language models
+
+Browser OS can run a small language model on your own computer, in WebAssembly (llama.cpp, through [wllama](https://github.com/ngxson/wllama)). None comes with the system: open **AI Models...** in the Workbench menu and install one. Each is downloaded once from Hugging Face and kept in this browser.
+
+| Model | Download | Licence |
+|---|---|---|
+| SmolLM2 135M Instruct | 145 MB | Apache 2.0 |
+| SmolLM2 360M Instruct | 271 MB | Apache 2.0 |
+| Gemma 3 270M Instruct | 292 MB | Gemma Terms of Use |
+| Qwen2.5 0.5B Instruct | 491 MB | Apache 2.0 |
+
+![The AI Models window: each model with its size and licence, one downloading with a progress bar, Qwen2.5 marked "In use"](docs/screenshots/ai-models.png)
+
+The smallest answers fastest and mostly talks nonsense; Qwen2.5 is the best of them at following a request and writing a short command. The one marked "In use" answers:
+
+```
+ask how do I copy a file to RAM:?
+ai
+```
+
+`ask` streams the answer into the Shell (Ctrl+C stops it; it knows the Shell's commands and the current directory), `ai` lists the models. **Chat** in the Workbench menu (Alt+J) opens a conversation window; Escape or Stop ends an answer. Programs may ask too, text in and text out: `await ai.ask('Say hello', { maxTokens: 20 })` in JavaScript, the import `bos.ai_ask` in WebAssembly. Reset to Factory Defaults removes the downloaded models as well.
+
+It runs on the processor, on one thread (GitHub Pages cannot send the headers that several would need). It was tried in Chrome. A browser without WebAssembly's relaxed SIMD may refuse it, because wllama's fallback for those would load code from a CDN, which Browser OS does not do; Safari and Firefox were not tried.
 
 ## Tracker
 

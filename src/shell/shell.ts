@@ -214,6 +214,11 @@ export class Shell {
           if (!compile) throw new ShellError('compile: No window system');
           this.wait('compile', () => compile(source, output));
         },
+        ask: (messages) => {
+          const { ask } = this.host;
+          if (!ask) throw new ShellError('ask: No language model in this system');
+          this.wait('ask', () => ask(messages));
+        },
       };
       const ok = command.run(ctx, args) !== false;
 
