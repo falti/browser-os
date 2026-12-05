@@ -4,6 +4,7 @@ import { Ai, AI_LIMITS, AiError, checkRequest, installedModels, MODELS, type AiE
 import { FileSystem, Volume } from '../src/fs';
 import { createSyscalls, startProcess, SYSCALL_NAMES, type ProcessEnv, type SandboxFactory } from '../src/process';
 import { askSystemPrompt, Shell } from '../src/shell';
+import { ASK_BUDGET } from '../src/shell/commands';
 import { MemoryBackend } from '../src/storage/backend';
 import { SysLog } from '../src/syslog';
 
@@ -278,11 +279,14 @@ describe('the Shell', () => {
     expect(shell.resume()).toMatchObject({ ok: true });
   });
 
-  it('tells the model the commands and where it is', () => {
-    const prompt = askSystemPrompt('Work:Projects');
-    expect(prompt).toContain('Work:Projects');
-    expect(prompt).toContain('dir');
-    expect(prompt).toContain('ask <question>');
+  it('tells the model the commands, where it is, and the guide topics that fit', () => {
+    const prompt = askSystemPrompt(fs, 'Work:Projects', 'how do I sort files with where and sort?');
+    expect(prompt).toContain('The current directory is Work:Projects.');
+    expect(prompt).toContain('Shell commands: ');
+    expect(prompt).toContain('sort [-r] [<field> | { expression }] [...] - ');
+    expect(prompt).toContain('Pipelines and filters: ');
+    expect(prompt).not.toContain('The tracker: ');
+    expect(prompt.length).toBeLessThanOrEqual(ASK_BUDGET);
   });
 
   it('refuses ask and ai without a language model, and ask without a question', () => {

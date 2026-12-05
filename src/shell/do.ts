@@ -1,6 +1,7 @@
 import { FsError, resolvePath, type FileSystem } from '../fs';
 import { ALIASES, COMMANDS, type ShellChatMessage } from './commands';
 import type { Shell } from './shell';
+import { findTopic, pickTopics } from './guide';
 import { tokenize } from './tokenize';
 
 /** Commands that start something the Shell waits for; they cannot run while `do` itself is waited for. */
@@ -96,9 +97,19 @@ const EXAMPLES: [string, string][] = [
   ['Directory Work: contains: Projects/ (Game.js)\nRequest: start the game', 'run Projects/Game.js'],
   ['Directory Work: contains: Notes.txt\nRequest: how full are the disks?', 'info'],
   ['Directory Work: contains: Notes.txt, Projects/ (Game.js, Song.mod)\nRequest: which files here are bigger than 1000 bytes, largest first?', 'list | where { type == "file" && size > 1000 } | sort -r size'],
+  ['Directory Work: contains: Notes.txt, Plan.txt, Projects/ (Game.js)\nRequest: list only the names of the text files', 'list | where { like(name, "*.txt") } | each { name }'],
+  ['Directory Work: contains: Projects/ (Game.js, Tune.js)\nRequest: how many programs are running?', 'ps | where { kind == "js" || kind == "wasm" } | count'],
+  ['Directory Work: contains: Notes.txt, Projects/ (Game.js, Song.mod)\nRequest: how much space do the files in projects take?', 'list Projects | measure size'],
+  ['Directory Work: contains: Notes.txt, Projects/ (Hello.ts)\nRequest: compile hello and run it', 'compile Projects/Hello.ts\nrun Projects/Hello.wasm'],
   ['Directory RAM: contains: nothing\nRequest: write a short poem about the sea', 'echo "Grey waves roll in, and the gulls cry over the sand."'],
   ['Directory Work: contains: Notes.txt\nRequest: what is the capital of France?', '; That is not something the Shell can do.'],
 ];
+
+/** The guide's text on pipelines, for a request that sounds like one (sorting, counting, finding...). */
+function pipelineHelp(request: string): string[] {
+  const pipelines = findTopic('pipelines')!;
+  return pickTopics(request, Infinity).includes(pipelines) ? [`Pipelines: ${pipelines.text}`] : [];
+}
 
 /** The conversation and grammar for one request made in the directory `cwd`. */
 export function buildDoRequest(fs: FileSystem, cwd: string, request: string): { messages: ShellChatMessage[]; grammar: string } {
@@ -113,6 +124,7 @@ export function buildDoRequest(fs: FileSystem, cwd: string, request: string): { 
     'Use the files and drawers listed for the directory, with their path from there. In the usage of a command, [ ] marks what may be left out and < > what is to be filled in; never write the brackets.',
     'If the request is not something these commands can do, answer with one line starting with "; " that says so.',
     `The commands:\n${commands}`,
+    ...pipelineHelp(request),
   ].join('\n');
   const messages: ShellChatMessage[] = [{ role: 'system', content: system }];
   for (const [question, answer] of EXAMPLES) messages.push({ role: 'user', content: question }, { role: 'assistant', content: answer });

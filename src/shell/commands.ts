@@ -6,6 +6,7 @@ import { formatDate, formatDateWithDay, formatRunTime } from './date';
 import type { AiMode } from './shell';
 import { quote, type Token } from './tokenize';
 import { compareValues, compileExpression, ExprError, parseBlock, truthy, type Scope } from './expr';
+import { findTopic, guidePrompt, machineFacts, TOPICS } from './guide';
 import { cellText, field, formatRecord, formatTable, isRecord, numberField, type JsonRecord, type Value, type View } from './value';
 
 /** A failure the user caused: shown as text, never a crash. */
@@ -810,9 +811,10 @@ export const COMMANDS = new Map<string, Command>(
       summary: 'Ask the language model; Ctrl+C stops the answer',
       run(ctx, args) {
         if (args.length === 0) throw new ShellError('Usage: ask <question>');
+        const question = args.map((arg) => arg.text).join(' ');
         ctx.ask([
-          { role: 'system', content: askSystemPrompt(ctx.cwd) },
-          { role: 'user', content: args.map((arg) => arg.text).join(' ') },
+          { role: 'system', content: askSystemPrompt(ctx.fs, ctx.cwd, question) },
+          { role: 'user', content: question },
         ]);
       },
     },
@@ -1038,31 +1040,90 @@ export const COMMANDS = new Map<string, Command>(
     },
 
     help: {
-      usage: 'help',
-      summary: 'Show this list',
-      run(ctx) {
+      usage: 'help [<topic>|<command>]',
+      summary: 'List the commands, or explain a topic or a command',
+      run(ctx, args) {
+        const [word] = expect(args, 0, 1);
+        if (word !== undefined) {
+          const lower = word.toLowerCase();
+          const topic = findTopic(lower);
+          const command = COMMANDS.get(ALIASES.get(lower) ?? lower);
+          if (!topic && !command) throw new ShellError(`help: No topic or command ${word}. Topics: ${TOPICS.map((t) => t.name).join(', ')}`);
+          if (topic) {
+            ctx.print(topic.title);
+            for (const row of wrap(topic.text, 78)) ctx.print(row);
+          }
+          if (command) {
+            if (topic) ctx.print('');
+            ctx.print(`${command.usage} - ${command.summary}`);
+          }
+          return;
+        }
         for (const command of COMMANDS.values()) {
           ctx.print(`${command.usage.padEnd(28)} ${command.summary}`);
         }
         ctx.print(`Also: ${[...ALIASES].map(([alias, name]) => `${alias}=${name}`).join(' ')}`);
         ctx.print('Join commands with | to hand the values of one to the next: list | where { size > 1000 } | sort -r size');
+        ctx.print(`Topics, for help <topic>: ${TOPICS.map((topic) => topic.name).join(', ')}`);
       },
     },
   } satisfies Record<string, Command>),
 );
 
+/** About how many characters the system prompt of `ask` may take (the model's context is small). */
+export const ASK_BUDGET = 4500;
+
+/** Every command, for the guide. */
+export function guideCommands() {
+  return [...COMMANDS].map(([name, command]) => ({ name, usage: command.usage, summary: command.summary }));
+}
+
 /**
- * What the language model is told before a question from the Shell: where it is, and the
- * commands it may suggest, so that a small model can help with a command line.
+ * What the language model is told before a question from the Shell: what the system is,
+ * where the Shell stands, the programs on the disks, the commands (those the question names
+ * with their usage) and the topics of the guide that fit the question.
  */
-export function askSystemPrompt(cwd: string): string {
-  const commands = [...COMMANDS.values()].map((command) => `${command.usage} - ${command.summary}`).join('\n');
-  return [
-    'You are the helper in the Shell of Browser OS, an operating system in the style of the Amiga Workbench that runs in a web browser.',
-    `Paths look like Work:Projects/Notes.txt; disks are System:, Work: and RAM:. The current directory is ${cwd}.`,
-    'Answer briefly, in a few short sentences. When asked how to do something, give the Shell command line.',
-    `The Shell commands are:\n${commands}`,
-  ].join('\n');
+export function askSystemPrompt(fs: FileSystem, cwd: string, question: string): string {
+  return guidePrompt({
+    role:
+      'You are the helper in the Shell of Browser OS. Answer briefly, in a few short sentences, from what is written here; do not invent commands. ' +
+      'When asked how to do something, give the Shell command line.',
+    question,
+    budget: ASK_BUDGET,
+    facts: machineFacts(fs, cwd),
+    commands: guideCommands(),
+  });
+}
+
+/** About how many characters the system prompt of the Chat window may take, leaving room for the conversation. */
+export const CHAT_BUDGET = 3500;
+
+/** What the language model is told before a question in the Chat window. */
+export function chatSystemPrompt(fs: FileSystem, question: string): string {
+  return guidePrompt({
+    role:
+      'You are a friendly helper inside Browser OS. Answer briefly. When the question is about Browser OS, answer from what is written here and do not invent commands or menus.',
+    question,
+    budget: CHAT_BUDGET,
+    facts: machineFacts(fs),
+    commands: guideCommands(),
+  });
+}
+
+/** Text cut into rows of at most `width` characters, at blanks. */
+function wrap(text: string, width: number): string[] {
+  const rows: string[] = [];
+  let row = '';
+  for (const word of text.split(' ')) {
+    if (row && row.length + 1 + word.length > width) {
+      rows.push(row);
+      row = word;
+    } else {
+      row = row ? `${row} ${word}` : word;
+    }
+  }
+  if (row) rows.push(row);
+  return rows;
 }
 
 /** Unix names for people whose fingers know them. */

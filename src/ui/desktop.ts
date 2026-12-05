@@ -9,7 +9,7 @@ import { createSandbox, pipeOf, ProcessTable, startProcess, STATE_NAMES, type Pr
 import { STARTUP_SEQUENCE } from '../seed';
 import { MemoryBackend, type StorageBackend } from '../storage/backend';
 import { SysLog } from '../syslog';
-import { buildDoRequest, carryOut, formatDate, quote, Shell, ShellError } from '../shell';
+import { buildDoRequest, carryOut, chatSystemPrompt, formatDate, quote, Shell, ShellError } from '../shell';
 import { decodePcm, Sound, SoundError } from '../sound';
 import { NetError, Network, ping, talk, type Connection } from '../net';
 import { isWasm } from '../wasm/listing';
@@ -567,7 +567,7 @@ export function mountDesktop(
       chat.activate();
       return;
     }
-    const view = createChatView(ai, openAiModels);
+    const view = createChatView(ai, openAiModels, (question) => chatSystemPrompt(fs, question));
     chat = windows.open({
       title: 'Chat',
       content: view.element,
