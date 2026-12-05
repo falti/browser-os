@@ -29,6 +29,18 @@ export interface ShellSound {
   setVolume(volume: number): void;
 }
 
+/** One turn of a conversation with the language model. */
+export interface ShellChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+/** The language model, as far as the Shell uses it. */
+export interface ShellAi {
+  /** The models that can be installed, and where each stands. */
+  list(): { id: string; name: string; size: string; licence: string; state: string; active: boolean }[];
+}
+
 /** Things only the window around a Shell can do. Each may throw ShellError to refuse. */
 export interface ShellHost {
   /** Without it, the Shell is silent: `beep`, `play` and `sound` refuse. */
@@ -54,6 +66,14 @@ export interface ShellHost {
    * must call the Shell's resume(), as after a program.
    */
   compile?(source: string, output: string): void;
+  /** Without it, `ai` and `ask` refuse. */
+  ai?: ShellAi;
+  /**
+   * Starts an answer of the language model in this Shell's window. Throws ShellError at once
+   * when no model is installed. Returns at once; when the answer is over, the host must call
+   * the Shell's resume(), as after a program.
+   */
+  ask?(messages: ShellChatMessage[]): void;
 }
 
 export interface CommandContext {
@@ -79,6 +99,8 @@ export interface CommandContext {
   runProgram(path: string, source: string | Uint8Array, args: string[]): void;
   /** Starts the compiler in the Shell's window and returns at once; a script waits as for a program. */
   compile(source: string, output: string): void;
+  /** Starts an answer of the language model in the Shell's window; a script waits as for a program. */
+  ask(messages: ShellChatMessage[]): void;
 }
 
 export interface Command {
@@ -417,6 +439,31 @@ export const COMMANDS = new Map<string, Command>(
       run: (ctx, args) => translate(ctx, args, 'assemble', 'wat'),
     },
 
+    ai: {
+      usage: 'ai',
+      summary: 'List the language models and which is installed',
+      run(ctx, args) {
+        expect(args, 0, 0);
+        if (!ctx.host.ai) throw new ShellError('ai: No language model in this system');
+        for (const model of ctx.host.ai.list()) {
+          ctx.print(`${model.active ? '*' : ' '} ${model.id.padEnd(14)} ${model.size.padStart(7)}  ${model.state.padEnd(16)} ${model.name}, ${model.licence}`);
+        }
+        ctx.print('Install a model with AI Models... in the Workbench menu. * answers.');
+      },
+    },
+
+    ask: {
+      usage: 'ask <question>',
+      summary: 'Ask the language model; Ctrl+C stops the answer',
+      run(ctx, args) {
+        if (args.length === 0) throw new ShellError('Usage: ask <question>');
+        ctx.ask([
+          { role: 'system', content: askSystemPrompt(ctx.cwd) },
+          { role: 'user', content: args.map((arg) => arg.text).join(' ') },
+        ]);
+      },
+    },
+
     beep: {
       usage: 'beep',
       summary: 'Sound the system beep',
@@ -520,6 +567,20 @@ export const COMMANDS = new Map<string, Command>(
     },
   } satisfies Record<string, Command>),
 );
+
+/**
+ * What the language model is told before a question from the Shell: where it is, and the
+ * commands it may suggest, so that a small model can help with a command line.
+ */
+export function askSystemPrompt(cwd: string): string {
+  const commands = [...COMMANDS.values()].map((command) => `${command.usage} - ${command.summary}`).join('\n');
+  return [
+    'You are the helper in the Shell of Browser OS, an operating system in the style of the Amiga Workbench that runs in a web browser.',
+    `Paths look like Work:Projects/Notes.txt; disks are System:, Work: and RAM:. The current directory is ${cwd}.`,
+    'Answer briefly, in a few short sentences. When asked how to do something, give the Shell command line.',
+    `The Shell commands are:\n${commands}`,
+  ].join('\n');
+}
 
 /** Unix names for people whose fingers know them. */
 export const ALIASES = new Map<string, string>([

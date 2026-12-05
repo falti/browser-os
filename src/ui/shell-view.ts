@@ -27,6 +27,8 @@ export interface ShellView {
 /** What a Shell window offers the program running in it. */
 export interface ProgramIO {
   print(text: string): void;
+  /** Adds text to the last line written this way, without ending it; a newline begins the next. */
+  write(text: string): void;
   /** Shows `prompt` on the command line and resolves with the line the user enters. */
   input(prompt: string): Promise<string>;
   /** Tell the window the program is over; with a text, it is shown as the reason. */
@@ -88,13 +90,27 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
   const runProgram: ShellView['runProgram'] = (start) => {
     if (program) throw new ShellError('A program is already running in this Shell');
     let over = false;
+    /** The row that write() goes on adding to. */
+    let open: HTMLElement | null = null;
+    const keepNewest = () => {
+      // A program may print without end; the window keeps the newest part.
+      while (log.childElementCount > MAX_ROWS) log.firstElementChild!.remove();
+      element.scrollTop = element.scrollHeight;
+    };
     const mine = start({
       print: (text) => {
         if (over) return;
+        open = null;
         append(text);
-        // A program may print without end; the window keeps the newest part.
-        while (log.childElementCount > MAX_ROWS) log.firstElementChild!.remove();
-        element.scrollTop = element.scrollHeight;
+        keepNewest();
+      },
+      write: (text) => {
+        if (over) return;
+        text.split('\n').forEach((part, i) => {
+          if (i > 0 || !open) open = append();
+          open.append(part);
+        });
+        keepNewest();
       },
       input: (question) =>
         new Promise((resolve) => {
@@ -106,6 +122,7 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
       exit: (error) => {
         if (over) return;
         over = true;
+        open = null;
         program = null;
         answer = null;
         if (error !== undefined) append(error).className = 'shell-view__error';

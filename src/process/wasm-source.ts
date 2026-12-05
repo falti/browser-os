@@ -18,7 +18,7 @@ import { buildWorkerCode, type ProgramConfig } from './worker-source';
  *     AmigaDOS paths ("Work:Notes", "/" for the parent); "." and ".." work as well.
  *   - An open file is held whole in memory and written back when it is closed or the
  *     program ends.
- *   - Beyond WASI there is the import module "bos": sound, and windows.
+ *   - Beyond WASI there is the import module "bos": sound, windows and the language model.
  *
  * Like the bootstrap it is kept as text, and must not contain a backtick.
  */
@@ -31,7 +31,8 @@ const E = { SUCCESS: 0, ACCES: 2, BADF: 8, BUSY: 10, EXIST: 20, INVAL: 28, IO: 2
   NOSPC: 51, NOSYS: 52, NOTDIR: 54, NOTEMPTY: 55, NOTSUP: 58, SPIPE: 70, XDEV: 75 };
 const CODES = { 'not-found': E.NOENT, 'exists': E.EXIST, 'not-dir': E.NOTDIR, 'not-file': E.ISDIR,
   'dir-not-empty': E.NOTEMPTY, 'disk-full': E.NOSPC, 'no-volume': E.NOENT, 'invalid-name': E.INVAL,
-  'invalid-path': E.INVAL, 'protected': E.ACCES, 'in-use': E.BUSY, 'cross-device': E.XDEV, 'bad-call': E.INVAL, 'bad-sound': E.INVAL };
+  'invalid-path': E.INVAL, 'protected': E.ACCES, 'in-use': E.BUSY, 'cross-device': E.XDEV, 'bad-call': E.INVAL, 'bad-sound': E.INVAL,
+  'no-model': E.NOENT, 'busy': E.BUSY, 'bad-request': E.INVAL };
 const FILETYPE = { char: 2, dir: 3, file: 4 };
 const DIRENT_SIZE = 24;
 
@@ -463,6 +464,15 @@ const bos = {
     const w = win(id);
     wins.delete(id);
     await w.handle.close();
+  }),
+
+  // The language model: a question as text, the answer written to the buffer (cut off at
+  // its size) and its length in bytes to usedPtr. maxTokens 0 means the default.
+  ai_ask: waiting(async (ptr, length, answerPtr, capacity, usedPtr, maxTokens) => {
+    const answer = await ai.ask(string(ptr, length), maxTokens > 0 ? { maxTokens } : undefined);
+    const bytes = encoder.encode(answer).subarray(0, capacity);
+    mem().set(bytes, answerPtr);
+    view().setUint32(usedPtr, bytes.length, true);
   }),
 };
 

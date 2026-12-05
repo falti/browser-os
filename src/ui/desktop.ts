@@ -1,3 +1,4 @@
+import { Ai, AiError, megabytes } from '../ai';
 import { factoryReset } from '../boot';
 import { Compiler } from '../compiler';
 import { createCompilerWorker } from '../compiler/browser-worker';
@@ -10,6 +11,8 @@ import { formatDate, quote, Shell, ShellError } from '../shell';
 import { decodePcm, Sound, SoundError } from '../sound';
 import { isWasm } from '../wasm/listing';
 import { createAboutView, type AboutView } from './about';
+import { createAiModelsView } from './ai-models-view';
+import { createChatView } from './chat-view';
 import { diskSummary } from './disk-usage';
 import {
   baseName,
@@ -76,6 +79,8 @@ export function mountDesktop(
   const windows = new WindowManager(area, () => remember(), log);
   /** One for the whole desktop, so that every Shell finds the compiler loaded already. */
   const compiler = new Compiler(fs, createCompilerWorker, { log });
+  /** The language model; its engine (wllama) is loaded the first time a model is needed. */
+  const ai = new Ai(store, () => import('../ai/wllama-engine').then((m) => m.createWllamaEngine(log)), { log });
   /** Where a window of this description goes: the place it had the last time, if any. */
   const placeOf = (win: SavedWindow) => ({ ...memory.rect(windowKey(win)), zoomed: reopening?.zoomed ?? false });
   const selection = new IconSelection();
@@ -124,10 +129,46 @@ export function mountDesktop(
               },
             }),
           ),
+        ai: {
+          list: () =>
+            ai.models.map((model) => {
+              const state = ai.state(model.id);
+              return {
+                id: model.id,
+                name: model.name,
+                size: megabytes(model.bytes),
+                licence: model.licence,
+                state:
+                  state.kind === 'downloading'
+                    ? `downloading ${Math.floor((100 * state.loaded) / Math.max(1, state.total))}%`
+                    : state.kind === 'installed'
+                      ? 'installed'
+                      : 'not installed',
+                active: state.kind === 'installed' && ai.active()?.id === model.id,
+              };
+            }),
+        },
+        // An answer has the window as a program would: it shows as it comes, Ctrl+C stops it.
+        ask: (messages) =>
+          view.runProgram((io) => {
+            let answer;
+            try {
+              answer = ai.ask({ messages, maxTokens: 512 }, { onText: io.write, onNotice: io.print });
+            } catch (e) {
+              if (e instanceof AiError) throw new ShellError(`ask: ${e.message}`);
+              throw e;
+            }
+            answer.done.then(
+              () => io.exit(),
+              (e: unknown) => io.exit(e instanceof Error ? e.message : String(e)),
+            );
+            return { kill: (reason) => answer.stop(reason) };
+          }),
         runProgram: (path, source, args) =>
           view.runProgram((io) => {
             const programWindows = new ProgramWindows(openProgramWindow);
             const programSound = sound.client(baseName(path));
+            const programAi = ai.client();
             return startProcess({
               name: path,
               source,
@@ -140,6 +181,7 @@ export function mountDesktop(
                 system: (line) => shell.run(line),
                 windows: programWindows,
                 sound: programSound,
+                ai: programAi,
                 name: baseName(path),
               },
               sandbox: createSandbox,
@@ -147,6 +189,7 @@ export function mountDesktop(
                 // A program's windows and its sound go with it.
                 programWindows.closeAll();
                 programSound.dispose();
+                programAi.dispose();
                 io.exit(error);
                 update();
               },
@@ -232,6 +275,50 @@ export function mountDesktop(
       },
     });
     about = { win, view };
+  };
+
+  /** The AI Models window, where language models are installed; there is only one. */
+  let aiModels: ManagedWindow | undefined;
+  const openAiModels = () => {
+    if (aiModels) {
+      aiModels.activate();
+      return;
+    }
+    const view = createAiModelsView(ai);
+    aiModels = windows.open({
+      title: 'AI Models',
+      content: view.element,
+      width: 560,
+      height: 520,
+      ...placeOf({ kind: 'ai-models' }),
+      onFocus: view.focus,
+      onClose: () => {
+        view.dispose();
+        aiModels = undefined;
+      },
+    });
+  };
+
+  /** The Chat window, a conversation with the language model; there is only one. */
+  let chat: ManagedWindow | undefined;
+  const openChat = () => {
+    if (chat) {
+      chat.activate();
+      return;
+    }
+    const view = createChatView(ai, openAiModels);
+    chat = windows.open({
+      title: 'Chat',
+      content: view.element,
+      width: 560,
+      height: 440,
+      ...placeOf({ kind: 'chat' }),
+      onFocus: view.focus,
+      onClose: () => {
+        view.dispose();
+        chat = undefined;
+      },
+    });
   };
 
   /** The System Log window shows what the system reports, as it happens; there is only one. */
@@ -564,8 +651,12 @@ export function mountDesktop(
       ok: 'Reset',
       cancel: 'Cancel',
       onOk: () => {
-        factoryReset(store, log);
-        startAfresh();
+        // The model files live outside the store; they go first, while the store still says which.
+        const models = ai.hasFiles ? ai.removeAll() : Promise.resolve();
+        void models.then(() => {
+          factoryReset(store, log);
+          startAfresh();
+        });
       },
     });
   };
@@ -720,6 +811,8 @@ export function mountDesktop(
         { label: 'New Shell', shortcut: 'S', enabled: () => processes.size < MAX_SHELLS, run: openShell },
         { label: 'Empty Trashcan...', enabled: () => listTrash(fs).length > 0, run: emptyTrashcan },
         { label: 'System Log', run: openSysLog },
+        { label: 'Chat', shortcut: 'J', run: openChat },
+        { label: 'AI Models...', run: openAiModels },
         { label: () => (sound.on ? 'Sound Off' : 'Sound On'), run: () => sound.setOn(!sound.on) },
         { label: 'Reset to Factory Defaults...', run: resetSystem },
         { label: 'About...', run: openAbout },
@@ -830,6 +923,8 @@ export function mountDesktop(
     if (trash?.win === win) return { kind: 'trash' };
     if (about?.win === win) return { kind: 'about' };
     if (syslog === win) return { kind: 'syslog' };
+    if (aiModels === win) return { kind: 'ai-models' };
+    if (chat === win) return { kind: 'chat' };
     return null;
   };
 
@@ -851,6 +946,8 @@ export function mountDesktop(
     else if (kind === 'trash') openTrash();
     else if (kind === 'about') openAbout();
     else if (kind === 'syslog') openSysLog();
+    else if (kind === 'ai-models') openAiModels();
+    else if (kind === 'chat') openChat();
     else if (path === undefined || !fs.exists(path)) return;
     else if (kind === 'drawer') openDrawer(path);
     else if (fs.stat(path).type !== 'file') return;
