@@ -6,8 +6,12 @@ import { IndexedDbStore } from '../src/storage/indexeddb';
 import {
   databaseName,
   DEFAULT_MACHINE,
+  machineAddress,
   machineFromSearch,
   machineNameProblem,
+  machineOfDatabase,
+  machineOfLock,
+  suggestMachineName,
   openMachineStore,
 } from '../src/storage/machine';
 
@@ -190,6 +194,39 @@ describe('machine names', () => {
     expect(machineNameProblem('9-lives')).toBeNull();
     expect(machineNameProblem('')).toMatch(/needs a name/);
     expect(machineNameProblem('A')).toMatch(/lower-case/);
+  });
+});
+
+describe('a name for another machine', () => {
+  it('counts up from the busy one, past the names that are taken', () => {
+    expect(suggestMachineName('default', [])).toBe('default-2');
+    expect(suggestMachineName('default', ['default', 'default-2', 'default-3'])).toBe('default-4');
+    expect(suggestMachineName('lab-2', ['lab-3'])).toBe('lab-4');
+    expect(suggestMachineName('9', [])).toBe('9-2');
+  });
+
+  it('stays a good name when the busy one is as long as a name can be', () => {
+    const long = 'a'.repeat(32);
+    const name = suggestMachineName(long, []);
+    expect(name).toBe(`${'a'.repeat(30)}-2`);
+    expect(machineNameProblem(name)).toBeNull();
+    const cut = suggestMachineName(`${'a'.repeat(29)}-b`, []);
+    expect(cut).toBe(`${'a'.repeat(29)}-2`); // cut to fit, without a dash left at the end
+    expect(machineNameProblem(cut)).toBeNull();
+  });
+
+  it('builds the address of this page for a machine, keeping the rest', () => {
+    expect(machineAddress('https://x.io/browser-os/', 'lab')).toBe('https://x.io/browser-os/?machine=lab');
+    expect(machineAddress('https://x.io/?machine=a&debug=1#top', 'b-2')).toBe('https://x.io/?machine=b-2&debug=1#top');
+    expect(machineAddress('https://x.io/?machine=lab', DEFAULT_MACHINE)).toBe('https://x.io/');
+  });
+
+  it('reads machine names from databases and locks', () => {
+    expect(machineOfDatabase('bos-machine-lab')).toBe('lab');
+    expect(machineOfDatabase('bos-machine-Bad Name')).toBeNull();
+    expect(machineOfDatabase('something-else')).toBeNull();
+    expect(machineOfLock('bos:machine:default')).toBe('default');
+    expect(machineOfLock('other')).toBeNull();
   });
 });
 

@@ -15,7 +15,7 @@ A sandbox operating system like Commodore Amiga Workbench that lives in the brow
 
 ## Machines
 
-One browser can run several separate machines, each with its own disks, windows and settings. Add `?machine=<name>` to the address (for example `?machine=lab`) to start another one; without it you get the machine `default`. A machine keeps its disks in the browser's IndexedDB and runs in one tab at a time: open it in a second tab and that tab waits until the first is closed. Reset to Factory Defaults resets only the machine it is chosen on. Versions before this one kept the disks in localStorage; the machine `default` takes them over the first time it starts.
+One browser can run several separate machines, each with its own disks, windows and settings. Add `?machine=<name>` to the address (for example `?machine=lab`) to start another one; without it you get the machine `default`. A machine keeps its disks in the browser's IndexedDB and runs in one tab at a time: open it in a second tab and that tab offers, in a requester, to start another machine instead (with a name it suggests and you can change), or starts by itself once the first tab is closed. Reset to Factory Defaults resets only the machine it is chosen on. Versions before this one kept the disks in localStorage; the machine `default` takes them over the first time it starts.
 
 ### Network
 

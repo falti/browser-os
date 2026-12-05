@@ -6,9 +6,10 @@ import { createTabsLink, Network } from './net';
 import { Sound } from './sound';
 import { createWebAudio } from './sound/web-audio';
 import { IndexedDbStore } from './storage/indexeddb';
-import { databaseName, lockName, machineFromSearch, openMachineStore } from './storage/machine';
+import { databaseName, lockName, machineFromSearch, machineOfDatabase, machineOfLock, openMachineStore, suggestMachineName } from './storage/machine';
 import { LoggingBackend, SysLog } from './syslog';
 import { mountDesktop } from './ui/desktop';
+import { showMachineInUse } from './ui/machine-requester';
 
 const log = new SysLog();
 log.info('boot', 'Browser OS 0.1 starting');
@@ -26,10 +27,35 @@ function say(...lines: string[]): void {
   screen.replaceChildren(box);
 }
 
+/** The machines that run in this browser now, and those that have disks; as far as the browser tells. */
+async function knownMachines(locks: LockManager): Promise<{ running: Set<string>; existing: Set<string> }> {
+  const running = new Set<string>();
+  const existing = new Set<string>();
+  try {
+    const state = await locks.query();
+    for (const lock of state.held ?? []) {
+      const name = lock.name === undefined ? null : machineOfLock(lock.name);
+      if (name) running.add(name);
+    }
+  } catch {
+    // Not told: every name is offered.
+  }
+  try {
+    for (const database of await indexedDB.databases()) {
+      const name = database.name === undefined ? null : machineOfDatabase(database.name);
+      if (name) existing.add(name);
+    }
+  } catch {
+    // Some browsers cannot list databases; then nothing counts as existing.
+  }
+  return { running, existing };
+}
+
 /**
  * Takes the machine's lock and holds it for the life of the page, so that a machine runs in
  * one tab only: each tab keeps the disks in memory, and two would overwrite each other. If
- * another tab has the machine, this one says so and starts once that tab is closed.
+ * another tab has the machine, this one offers to start another machine instead, and starts
+ * this one by itself once that tab is closed.
  */
 function holdMachine(machine: string): Promise<void> {
   const locks = navigator.locks as LockManager | undefined;
@@ -45,12 +71,23 @@ function holdMachine(machine: string): Promise<void> {
         return forever();
       }
       log.info('boot', `Machine ${machine} runs in another tab; waiting for it to close`);
-      say(
-        `The machine "${machine}" is running in another tab.`,
-        'It starts here as soon as that tab is closed.',
-        'To run another machine at the same time, add ?machine=<name> to the address.',
-      );
+      let free = false;
+      let requester: { close(): void } | null = null;
+      void knownMachines(locks).then(({ running, existing }) => {
+        if (free) return;
+        requester = showMachineInUse(screen, {
+          machine,
+          suggestion: suggestMachineName(machine, [...running, ...existing, machine]),
+          href: location.href,
+          running,
+          existing,
+          go: (address) => location.assign(address),
+          log,
+        });
+      });
       void locks.request(lockName(machine), () => {
+        free = true;
+        requester?.close();
         resolve();
         return forever();
       });

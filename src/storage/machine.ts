@@ -33,6 +33,48 @@ export function machineFromSearch(search: string): { name: string; problem: stri
   return problem ? { name: DEFAULT_MACHINE, problem: `${problem}; "${asked}" ignored` } : { name, problem: null };
 }
 
+/**
+ * A name for a new machine, after the one that is busy: `default` gives `default-2`, `lab-2`
+ * gives `lab-3`, and so on, skipping every name in `taken` (machines that run or exist).
+ */
+export function suggestMachineName(current: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  const match = /^(.*?)-(\d+)$/.exec(current);
+  const base = match && match[1] ? match[1] : current;
+  for (let n = match ? Number(match[2]) + 1 : 2; ; n++) {
+    const suffix = `-${n}`;
+    const name = base.slice(0, 32 - suffix.length).replace(/-+$/, '') + suffix;
+    if (!used.has(name) && machineNameProblem(name) === null) return name;
+  }
+}
+
+/**
+ * The address of this page for the machine `name`: `href` with its `machine` parameter set
+ * (or taken away for the default machine), everything else kept.
+ */
+export function machineAddress(href: string, name: string): string {
+  const url = new URL(href);
+  if (name === DEFAULT_MACHINE) url.searchParams.delete('machine');
+  else url.searchParams.set('machine', name);
+  return url.toString();
+}
+
+/** The machine a database belongs to, or null for a database that is not a machine's. */
+export function machineOfDatabase(database: string): string | null {
+  const prefix = 'bos-machine-';
+  if (!database.startsWith(prefix)) return null;
+  const name = database.slice(prefix.length);
+  return machineNameProblem(name) === null ? name : null;
+}
+
+/** The machine whose lock this is, or null. */
+export function machineOfLock(lock: string): string | null {
+  const prefix = 'bos:machine:';
+  if (!lock.startsWith(prefix)) return null;
+  const name = lock.slice(prefix.length);
+  return machineNameProblem(name) === null ? name : null;
+}
+
 /** The IndexedDB database of a machine. */
 export const databaseName = (machine: string) => `bos-machine-${machine}`;
 
