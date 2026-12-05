@@ -10,8 +10,8 @@ A sandbox operating system like Commodore Amiga Workbench that lives in the brow
 |---|---|
 | ![The text editor with a TypeScript source in colours, and the Shell compiling and running it](docs/screenshots/editor.png) | ![The hex editor on a WebAssembly program, with the listing of its instructions below the bytes](docs/screenshots/hex-editor.png) |
 | Write a program, compile it and run it, all inside the system. | The hex editor shows what the bytes of a program mean. |
-| ![The Tracker playing a song on four channels](docs/screenshots/tracker.png) | |
-| A four-channel music tracker, written by hand in WebAssembly text. | |
+| ![The Tracker playing a song on four channels](docs/screenshots/tracker.png) | ![A Shell where the language model answers with the commands copy and makedir, and the Chat window with a haiku about floppy disks](docs/screenshots/ai-chat.png) |
+| A four-channel music tracker, written by hand in WebAssembly text. | A small language model on your own computer, in the Shell and in a chat. |
 
 ## Programs
 
@@ -85,6 +85,8 @@ Browser OS can run a small language model on your own computer, in WebAssembly (
 | SmolLM2 360M Instruct | 271 MB | Apache 2.0 |
 | Gemma 3 270M Instruct | 292 MB | Gemma Terms of Use |
 | Qwen2.5 0.5B Instruct | 491 MB | Apache 2.0 |
+
+![The AI Models window: each model with its size and licence, one downloading with a progress bar, Qwen2.5 marked "In use"](docs/screenshots/ai-models.png)
 
 The smallest answers fastest and mostly talks nonsense; Qwen2.5 is the best of them at following a request and writing a short command. The one marked "In use" answers:
 
