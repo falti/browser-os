@@ -363,3 +363,41 @@ export function processes(): Process[] | null {
   }
   return result;
 }
+
+// Pipelines. A program run as a stage of a Shell pipeline (`list | run Big.wasm | sort size`)
+// reads the values the command before it handed on and writes values for the one after it.
+// A value crosses as its JSON text: "{\"name\":\"a.txt\",\"size\":4}", "\"a line\"", "42".
+
+const ERR_NOBUFS: i32 = 42;
+
+/** The JSON text of the next value handed in; null at the end, and when nothing is piped in. */
+export function readValue(): string | null {
+  let size = 4096;
+  while (true) {
+    const buffer = heap.alloc(size);
+    const errno = wasi.pipe_read(buffer, size, slot);
+    const used = <i32>load<u32>(slot);
+    if (errno == ERR_NOBUFS) {
+      // The value is kept for the next call; try again with room enough.
+      heap.free(buffer);
+      size = used;
+      continue;
+    }
+    if (!check(errno) || used == 0) {
+      heap.free(buffer);
+      return null;
+    }
+    const text = String.UTF8.decodeUnsafe(buffer, used);
+    heap.free(buffer);
+    return text;
+  }
+}
+
+/**
+ * Hand on one value, given as JSON text, to the command after this program. False when the
+ * text is not JSON or nothing takes values from this program.
+ */
+export function writeValue(json: string): bool {
+  const bytes = String.UTF8.encode(json);
+  return check(wasi.pipe_write(changetype<usize>(bytes), bytes.byteLength));
+}

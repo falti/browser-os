@@ -1,6 +1,7 @@
 import { AiError, checkRequest, type CheckedRequest } from '../ai/service';
 import { FsError, resolvePath, type FileSystem } from '../fs';
 import { checkChannel, checkSample, checkSlot, checkStart, checkTune, SoundError, type Note, type Sample } from '../sound/tune';
+import { copyValue, ValueError, type Value } from '../shell/value';
 import type { ProcessInfo } from './table';
 import { GadgetError, parseContent, parseTitle, parseWindowSpec, type Gadget, type WindowEvent, type WindowSpec } from './gadgets';
 
@@ -54,6 +55,38 @@ export interface AiHost {
   ask(request: CheckedRequest): Promise<string>;
 }
 
+/**
+ * A program's place in a Shell pipeline: the values the command before it handed on, and
+ * where the values it writes go. What is handed in here has been checked already.
+ */
+export interface PipeHost {
+  /** The next values handed in, at most `max`; none at the end. */
+  read(max: number): Value[];
+  write(values: Value[]): void;
+}
+
+/** A pipe that hands out `input` in order and gives what is written to `write`. */
+export function pipeOf(input: readonly Value[], write: (values: Value[]) => void): PipeHost {
+  let next = 0;
+  return {
+    read: (max) => {
+      const values = input.slice(next, next + max);
+      next += values.length;
+      return values;
+    },
+    write,
+  };
+}
+
+/** At most this many values in one pipe.read or pipe.write call. */
+export const MAX_PIPE_BATCH = 1000;
+/** About how much data one pipe.write call may carry (see copyValue). */
+const MAX_PIPE_WRITE = 1024 * 1024;
+/** And all of a program's writes together. */
+const MAX_PIPE_TOTAL = 16 * 1024 * 1024;
+/** At most this many values from one program. */
+const MAX_PIPE_VALUES = 100_000;
+
 /** What a running program is given by the system around it. */
 export interface ProcessEnv {
   fs: FileSystem;
@@ -77,6 +110,8 @@ export interface ProcessEnv {
   processes?(): ProcessInfo[];
   /** The program's own process number, to mark it in that list. */
   pid?: number;
+  /** Its place in a pipeline. Without it, it reads nothing and cannot write. */
+  pipe?: PipeHost;
 }
 
 /**
@@ -129,6 +164,9 @@ export function createSyscalls(env: ProcessEnv): (name: string, args: unknown[])
     if (!env.ai) throw new SyscallError('No language model in this system');
     return env.ai;
   };
+  /** What the program's writes to its pipe have cost so far. */
+  let piped = 0;
+  let pipedValues = 0;
   const mustBeOpen = (there: boolean) => {
     if (!there) throw new SyscallError('The window is closed');
   };
@@ -173,6 +211,32 @@ export function createSyscalls(env: ProcessEnv): (name: string, args: unknown[])
     // AI_LIMITS.maxTokens tokens.
     'ai.ask': (request) => ai().ask(checkRequest(request)),
 
+    // A pipeline: values in from the command before, values out to the one after. They are
+    // JSON data only, copied on the way out of the sandbox, within limits of size and depth.
+    'pipe.read': (max = 100) => {
+      if (!Number.isInteger(max) || (max as number) < 1 || (max as number) > MAX_PIPE_BATCH) {
+        throw new SyscallError(`max must be a number from 1 to ${MAX_PIPE_BATCH}`);
+      }
+      return env.pipe ? env.pipe.read(max as number) : [];
+    },
+    'pipe.write': (values) => {
+      if (!env.pipe) throw new SyscallError('pipe.write: Nothing takes values from this program');
+      if (!Array.isArray(values) || values.length > MAX_PIPE_BATCH) throw new SyscallError(`values must be a list of at most ${MAX_PIPE_BATCH}`);
+      if (pipedValues + values.length > MAX_PIPE_VALUES) throw new SyscallError(`pipe.write: More than ${MAX_PIPE_VALUES} values`);
+      const budget = { size: Math.min(MAX_PIPE_WRITE, MAX_PIPE_TOTAL - piped) };
+      const start = budget.size;
+      let copies: Value[];
+      try {
+        copies = values.map((value) => copyValue(value, budget));
+      } catch (e) {
+        if (e instanceof ValueError) throw new SyscallError(`pipe.write: ${e.message}`);
+        throw e;
+      }
+      piped += start - budget.size;
+      pipedValues += copies.length;
+      env.pipe.write(copies);
+    },
+
     // Read only: a program learns what runs, but cannot stop anything through this table.
     'proc.list': () => {
       if (!env.processes) throw new SyscallError('No process table');
@@ -213,6 +277,8 @@ export const SYSCALL_NAMES = [
   'sound.sample',
   'ai.ask',
   'proc.list',
+  'pipe.read',
+  'pipe.write',
 ] as const;
 
 /** How a failed call is told to the program: a code it can test and a message to show. */

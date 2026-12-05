@@ -117,8 +117,29 @@ const __bosMain = (() => {
   const proc = Object.freeze({
     list: () => call('proc.list'),
   });
+  // A pipeline: the values the command before this program handed on, and to the next.
+  // read gives one at a time and undefined at the end; write hands on any number.
+  const held = [];
+  let drained = false;
+  const pipe = Object.freeze({
+    read: async () => {
+      if (held.length === 0 && !drained) {
+        const more = await call('pipe.read', 100);
+        if (more.length === 0) drained = true;
+        else held.push(...more);
+      }
+      return held.length > 0 ? held.shift() : undefined;
+    },
+    readAll: async () => {
+      const all = [];
+      for (let value = await pipe.read(); value !== undefined; value = await pipe.read()) all.push(value);
+      return all;
+    },
+    write: (...values) => call('pipe.write', values),
+  });
   const api = {
     print,
+    pipe,
     openWindow,
     sound,
     ai,
@@ -177,7 +198,7 @@ const __bosMain = (() => {
     lineOffset = config.lineOffset;
     api.exit = () => { end(); return new Promise(() => {}); };
     Promise.resolve()
-      .then(() => main(config.args, config.cwd, api.print, api.input, api.fs, api.sleep, api.system, api.exit, api.openWindow, api.sound, api.ai, api.proc))
+      .then(() => main(config.args, config.cwd, api.print, api.input, api.fs, api.sleep, api.system, api.exit, api.openWindow, api.sound, api.ai, api.proc, api.pipe))
       .then(() => end(), (e) => end(explain(e, config.lineOffset)));
   };
 })();
@@ -191,7 +212,7 @@ export interface ProgramConfig {
 }
 
 /** What a program sees besides the language itself, in the order they are handed in. */
-export const PROGRAM_GLOBALS = ['args', 'cwd', 'print', 'input', 'fs', 'sleep', 'system', 'exit', 'openWindow', 'sound', 'ai', 'proc'] as const;
+export const PROGRAM_GLOBALS = ['args', 'cwd', 'print', 'input', 'fs', 'sleep', 'system', 'exit', 'openWindow', 'sound', 'ai', 'proc', 'pipe'] as const;
 
 const HEAD = `__bosMain(async function (${PROGRAM_GLOBALS.join(', ')}) {\n"use strict";\n`;
 

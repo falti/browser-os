@@ -34,6 +34,57 @@ talk lab          type lines to lab and read its answers; run "talk default" on 
 
 Between the tabs of this browser nothing leaves your computer. To reach a machine in another browser, on this computer or another, choose **Connect...** in the Workbench menu. One side presses Invite and Make Invitation and sends the code to the other side by any means (chat, mail); the other side chooses Join, pastes it, presses Answer and sends its answer back; pasted on the first side, it connects the two over WebRTC, directly from browser to browser. After that `ping`, `talk` and `net` work across it as within one browser, and Disconnect ends it. No server of ours is involved. Without help the two browsers find each other only on the same network; the checkbox for Google's public STUN server gets through most home routers, but tells Google your address. There is no relay server, so some company networks cannot be crossed. The two machines must have different names, and a connection reaches only the machine at its other end, not the other machines of that browser. Connections end when the window's machine is reloaded or closed.
 
+## Shell pipelines
+
+Commands can be joined with `|`, and what flows between them is JSON values rather than text. `dir`, `list`, `stat`, `info`, `ps` and `syslog` hand on a record for each file, disk, process or log entry; other commands hand on their lines as strings. At the end of the line the values are shown the way the command shows them alone, so `list` looks as it always did.
+
+```
+list | where { size > 1000 } | sort -r size        big files, largest first, shown as list shows them
+list | select name, size | first 3                 a table of two fields
+list | group { name.split(".").at(-1) }            how many files of each ending
+list | measure size                                count, sum, average, min and max
+type Notes.txt | where { $_.includes("todo") }     the lines of a file that hold a word
+ps | where { kind == "wasm" } | each { pid }       the numbers of the running WebAssembly programs
+list | tojson > Files.json                         the records as JSON, kept in a file
+fromjson Files.json                                read back, shown as a table
+```
+
+The filters are `where`, `each`, `select`, `sort` (`-r` for the other way round), `first`, `last`, `count`, `group` and `measure`. What stands in `{ }` is an expression in the style of JavaScript: `$_` is the value at hand, a bare name is a field of it (`size` is `$_.size`), and there are the usual operators, `? :`, template strings, arrow functions (`tags.some(t => t == "x")`), the common methods of text and arrays, `Math`, `JSON`, `Object.keys` and three helpers: `like(name, "*.txt")` matches like AmigaDOS (`*` and `?`, case aside), `now()` is the time and `date(ms)` words one. It is evaluated by Browser OS itself, never by the browser's `eval`, and it differs from JavaScript where JavaScript surprises: `==` compares strictly and looks inside arrays and records, a missing field is `null`, and arithmetic on what is not a number is an error.
+
+A program can be a stage of a pipeline too: the line waits for it there and goes on with the values it wrote. In JavaScript `await pipe.read()` gives the next value handed in (`undefined` at the end), `await pipe.readAll()` all of them, and `await pipe.write(...values)` hands values on; values are JSON data only. In AssemblyScript `readValue()` and `writeValue(json)` from `"sys"` do the same with JSON text.
+
+```
+list | run Big.js | sort -r kb
+```
+
+```js
+// Big.js: the files over 500 bytes, in kilobytes
+for (let f = await pipe.read(); f !== undefined; f = await pipe.read()) {
+  if (f.size > 500) await pipe.write({ name: f.name, kb: Math.round(f.size / 1024) });
+}
+```
+
+What a program at the end of a line writes is shown when it has ended, or written to the file of `>`. The other commands that run on after the line (`compile`, `ask`, `do`, `ping`, `talk`, `execute`) cannot be part of a pipeline.
+
+### Scripts
+
+The same language has statements too, and Shell commands are statements among them. A typed line that begins with `let`, `const`, `if`, `for`, `while`, `function`, a variable, an assignment or a call is code; anything else is a command line as before. Variables typed into a Shell stay for its next lines.
+
+```
+let big = $(list | where { size > 1000 })
+for (const f of big) { copy $f.path RAM: }
+print(`${big.length} files copied`)
+
+for (const n of [1, 2, 3]) { run Tick.js $n }; echo all done
+function kb(n) { return `${(n / 1024).toFixed(1)}K` }
+list | each { `${name}: ${kb(size)}` }
+```
+
+- `$( line )` is the values of a command line (an array in code), `$name` and `$name.field` the value of a variable as an argument, `${ expression }` any value; an array alone in a word gives an argument for each item. Inside a word write `n${i}`, not `n$i`.
+- There are `let`, `const`, `if`/`else`, `for (... of ...)`, `while`, `break`, `continue`, `function` and `return`, and assignment with `=`, `+=`, `++` and the like. A block's `{ }` sees the variables after the fields of its item.
+- A loop that starts a program waits for it, and stops when it fails or Ctrl+C stops it. A script that runs 5 seconds without waiting for anything is stopped, because it would hold the window up. Commands inside `$( )` and inside functions may not start programs.
+- `execute` runs a script file the same way. Its plain command lines work as before: a `;` first on a line, or behind a command outside a block, is a comment. Inside a block `;` separates statements.
+
 ## Programs
 
 Programs are JavaScript or WebAssembly, and both run in the same sandbox: a worker inside a frame that can reach nothing but the system calls of Browser OS.

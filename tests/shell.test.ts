@@ -344,7 +344,7 @@ describe('date', () => {
 describe('run', () => {
   it('hands the program, its absolute path and its arguments to the window system', () => {
     const started: unknown[] = [];
-    const hosted = new Shell(fs, { host: { runProgram: (...all) => started.push(all) } });
+    const hosted = new Shell(fs, { host: { runProgram: (...all) => started.push(all.slice(0, 3)) } });
     fs.makeDir('RAM:Box');
     fs.writeFile('RAM:Box/Hello.js', "print('hi')");
     expect(hosted.run('cd RAM:Box').ok).toBe(true);
