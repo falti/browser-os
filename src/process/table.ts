@@ -1,14 +1,17 @@
 import type { SysLog } from '../syslog';
 
-/** What a process is: a program of either kind, a compilation, or work of the language model. */
-export type ProcessKind = 'js' | 'wasm' | 'compile' | 'ask' | 'do' | 'ping' | 'talk';
+/**
+ * What a process is: the Workbench itself, a Shell, a program of either kind, a compilation,
+ * work of the language model, or a network tool.
+ */
+export type ProcessKind = 'workbench' | 'shell' | 'js' | 'wasm' | 'compile' | 'ask' | 'do' | 'ping' | 'talk';
 
 /**
  * What a process does just now, as far as the system can see it from outside: waiting in one
  * of its system calls, or running. A program that sleeps does so inside its sandbox and is
  * shown as running.
  */
-export type ProcessState = 'running' | 'input' | 'window' | 'sound' | 'ai' | 'net';
+export type ProcessState = 'running' | 'input' | 'window' | 'sound' | 'ai' | 'net' | 'child';
 
 /** One line of the process table, as plain data. */
 export interface ProcessInfo {
@@ -16,7 +19,7 @@ export interface ProcessInfo {
   kind: ProcessKind;
   /** The command line, or what stands for one. */
   command: string;
-  /** The number of the Shell the process runs in. */
+  /** The number of the Shell the process runs in (a Shell's own number; 0 for the Workbench). */
   shell: number;
   /** When it started, in milliseconds since 1970. */
   started: number;
@@ -41,7 +44,7 @@ function waitOf(call: string, args: readonly unknown[]): ProcessState | null {
 }
 
 /** Which wait wins when a process waits for several things at once. */
-const STATE_ORDER: ProcessState[] = ['input', 'window', 'ai', 'net', 'sound'];
+const STATE_ORDER: ProcessState[] = ['input', 'window', 'ai', 'net', 'sound', 'child'];
 
 /** A process's own handle on its line in the table. Everything after `end()` is ignored. */
 export interface ProcessEntry {
@@ -52,6 +55,8 @@ export interface ProcessEntry {
   call(name: string, args: readonly unknown[]): () => void;
   /** A wait that is not a system call: the compiler's work, a question to the model. */
   wait(state: ProcessState): () => void;
+  /** What the process shows as its command from now on (a Shell: its current directory). */
+  setCommand(command: string): void;
   /** The process printed so many lines. */
   printed(lines?: number): void;
   setWindows(count: number): void;
@@ -71,7 +76,8 @@ interface Line {
 const MAX_COMMAND = 200;
 
 /**
- * The list of everything that runs: programs, compilations, answers of the language model.
+ * The list of everything that runs: the Workbench, Shells, programs, compilations, answers of
+ * the language model.
  * DOM-free. Process numbers count up from 1 and are not handed out again while the page lives,
  * so a number never names a different process than the one it was read for. Starts and ends
  * are reported to the system log as `proc`.
@@ -91,7 +97,8 @@ export class ProcessTable {
   /** Enters a process that has just started. */
   start(what: { kind: ProcessKind; command: string; shell: number }): ProcessEntry {
     const pid = this.nextPid++;
-    const command = what.command.replace(/\s+/g, ' ').trim().slice(0, MAX_COMMAND);
+    const tidy = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, MAX_COMMAND);
+    const command = tidy(what.command);
     const line: Line = {
       info: { pid, kind: what.kind, command, shell: what.shell, started: this.now(), state: 'running', calls: 0, lines: 0, windows: 0, channels: 0 },
       waits: new Map(),
@@ -99,7 +106,7 @@ export class ProcessTable {
       stop: null,
     };
     this.lines.set(pid, line);
-    this.log?.info('proc', `[${pid}] start ${command} (Shell ${what.shell})`);
+    this.log?.info('proc', `[${pid}] start ${command}${what.shell > 0 && what.kind !== 'shell' ? ` (Shell ${what.shell})` : ''}`);
     this.changed();
 
     const live = () => this.lines.get(pid) === line;
@@ -138,6 +145,7 @@ export class ProcessTable {
         return state ? waiting(state) : nothing;
       },
       wait: (state) => waiting(state),
+      setCommand: (text) => update(() => (line.info.command = tidy(text))),
       printed: (count = 1) => update(() => (line.info.lines += count)),
       setWindows: (count) => update(() => (line.info.windows = count)),
       sounding: (channel) => {
@@ -160,8 +168,8 @@ export class ProcessTable {
       end: (error) => {
         if (!live()) return;
         this.lines.delete(pid);
-        if (error === undefined) this.log?.info('proc', `[${pid}] ${command} ended`);
-        else this.log?.warn('proc', `[${pid}] ${command} ended: ${error}`);
+        if (error === undefined) this.log?.info('proc', `[${pid}] ${line.info.command} ended`);
+        else this.log?.warn('proc', `[${pid}] ${line.info.command} ended: ${error}`);
         this.changed();
       },
     };
@@ -188,7 +196,7 @@ export class ProcessTable {
   kill(pid: number, reason = '*** Break'): boolean {
     const line = this.lines.get(pid);
     if (!line) return false;
-    this.log?.info('proc', `[${pid}] kill: ${reason}`);
+    this.log?.info('proc', `[${pid}] kill ${line.info.command} (${reason})`);
     line.stop?.(reason);
     return true;
   }
@@ -216,4 +224,5 @@ export const STATE_NAMES: Record<ProcessState, string> = {
   sound: 'sound',
   ai: 'thinking',
   net: 'network',
+  child: 'waiting',
 };

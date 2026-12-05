@@ -126,6 +126,24 @@ describe('ProcessTable', () => {
     expect(changes).toBe(5);
   });
 
+  it('holds the Workbench and Shells: a Shell waits for a line or for what runs in it, and changes its command', () => {
+    table.start({ kind: 'workbench', command: 'Workbench', shell: 0 });
+    const sh = table.start({ kind: 'shell', command: 'Shell Work:', shell: 1 });
+    const idle = sh.wait('input');
+    expect(table.get(2)?.state).toBe('input');
+    idle();
+    const child = sh.wait('child');
+    expect(table.get(2)?.state).toBe('child');
+    child();
+    sh.setCommand('Shell  Work:Projects');
+    expect(table.list().map((p) => [p.pid, p.kind, p.command])).toEqual([
+      [1, 'workbench', 'Workbench'],
+      [2, 'shell', 'Shell Work:Projects'],
+    ]);
+    sh.end();
+    expect(messages()).toEqual(['info proc [1] start Workbench', 'info proc [2] start Shell Work:', 'info proc [2] Shell Work:Projects ended']);
+  });
+
   it('keeps command lines to one line of bounded length', () => {
     const p = table.start({ kind: 'ask', command: `ask ${'x'.repeat(500)}\nmore`, shell: 1 });
     expect(table.get(p.pid)!.command).toHaveLength(200);
@@ -245,6 +263,14 @@ describe('ps and kill in the Shell', () => {
     expect(run('ps -l').output.split('\n')[1]).toBe('    3     2 window      1:15   1234      0   1   4 Work:Projects/Tracker.wasm');
   });
 
+  it('shows the Workbench without a Shell and a Shell that waits for its program', () => {
+    list = [proc(1, 'Workbench', { shell: 0 }), proc(2, 'Shell Work:', { state: 'waiting' })];
+    expect(run('ps').output.split('\n').slice(1)).toEqual([
+      '    1     - running     1:15 Workbench',
+      '    2     1 waiting     1:15 Shell Work:',
+    ]);
+  });
+
   it('kills by number, with break as the Amiga name', () => {
     list = [proc(3, 'a'), proc(4, 'b')];
     expect(run('kill 3').ok).toBe(true);
@@ -278,6 +304,11 @@ describe('the Process Monitor model', () => {
     const q = table.start({ kind: 'ask', command: 'ask hi', shell: 1 });
     q.wait('ai');
     expect(processCells(table.get(q.pid)!, clock).slice(2, 5)).toEqual(['thinking', '0:00', '-']);
+    const wb = table.start({ kind: 'workbench', command: 'Workbench', shell: 0 });
+    expect(processCells(table.get(wb.pid)!, clock).slice(1, 3)).toEqual(['-', 'running']);
+    const sh = table.start({ kind: 'shell', command: 'Shell Work:', shell: 1 });
+    sh.wait('child');
+    expect(processCells(table.get(sh.pid)!, clock).slice(1, 3)).toEqual(['1', 'waiting']);
   });
 
   it('moves the selection with the arrow keys, inside the list', () => {

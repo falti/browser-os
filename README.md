@@ -65,7 +65,7 @@ run Projects/Greet.wasm
 
 ### Processes
 
-Everything that runs on in a Shell is a process with a number: programs, compilations, answers of the language model, `ping` and `talk`. `ps` (or `status`) lists them, with the Shell each runs in, what it waits for (`input`, `window`, `sound`, `thinking`, `network`, or `running`) and how long it has run; `ps -l` adds its system calls, lines printed, windows and sound channels. `kill <pid>` (or `break`) stops one as Ctrl+C in its Shell would: its windows close, its sound ends, and a script that waited for it stops.
+Everything that runs is a process with a number: the Workbench itself (always process 1), each Shell (shown with its current directory), and what runs on in a Shell: programs, compilations, answers of the language model, `ping` and `talk`. `ps` (or `status`) lists them, with the Shell each runs in, what it waits for (`input`, `window`, `sound`, `thinking`, `network`, `waiting` for a Shell whose program runs, or `running`) and how long it has run; `ps -l` adds its system calls, lines printed, windows and sound channels. `kill <pid>` (or `break`) stops one as Ctrl+C in its Shell would: its windows close, its sound ends, and a script that waited for it stops. Killing a Shell closes it as `endshell` would, and stops whatever runs in it; the Workbench cannot be stopped.
 
 ```
 ps
