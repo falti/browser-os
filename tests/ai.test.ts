@@ -1,6 +1,6 @@
 import vm from 'node:vm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Ai, AI_LIMITS, AiError, checkRequest, MODELS, type AiEngine, type ChatMessage } from '../src/ai';
+import { Ai, AI_LIMITS, AiError, checkRequest, MODELS, type AiEngine, type ChatMessage, type GenerateOptions } from '../src/ai';
 import { FileSystem, Volume } from '../src/fs';
 import { createSyscalls, startProcess, SYSCALL_NAMES, type ProcessEnv, type SandboxFactory } from '../src/process';
 import { askSystemPrompt, Shell } from '../src/shell';
@@ -155,7 +155,21 @@ describe('the language model service', () => {
     expect(ai.answering).toBe(false);
   });
 
-  it('reports an engine that fails', async () => {
+  it('hands a grammar on to the engine, and checks it', async () => {
+    await ai.install(small!.id);
+    let seen: string | undefined;
+    engine.chat = async (_messages, options: GenerateOptions, onText) => {
+      seen = options.grammar;
+      onText('dir');
+    };
+    await ai.ask({ ...question('hi'), grammar: 'root ::= "dir"' }, { onText: () => {} }).done;
+    expect(seen).toBe('root ::= "dir"');
+    expect(() => checkRequest({ ...question('hi'), grammar: 5 })).toThrow(AiError);
+    expect(() => checkRequest({ ...question('hi'), grammar: 'x'.repeat(AI_LIMITS.grammar + 1) })).toThrow(AiError);
+    expect(checkRequest(question('hi'))).not.toHaveProperty('grammar');
+  });
+
+    it('reports an engine that fails', async () => {
     await ai.install(small!.id);
     engine.failChat = 'out of memory';
     await expect(answer('hi')).rejects.toMatchObject({ code: 'ai-failed', message: 'The language model failed: out of memory' });

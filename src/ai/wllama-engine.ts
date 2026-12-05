@@ -51,8 +51,10 @@ export function createWllamaEngine(log?: SysLog): AiEngine {
     async unload() {
       if (wllama.isModelLoaded()) await wllama.exit();
     },
-    async chat(messages, { maxTokens, temperature }, onText, signal) {
+    async chat(messages, { maxTokens, temperature, grammar }, onText, signal) {
       await wllama.createChatCompletion({
+        // Not in wllama's types, but handed on to llama.cpp, which takes a GBNF grammar.
+        ...(grammar === undefined ? {} : ({ grammar } as object)),
         messages,
         max_tokens: maxTokens,
         temperature,

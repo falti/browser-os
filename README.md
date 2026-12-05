@@ -95,7 +95,24 @@ ask how do I copy a file to RAM:?
 ai
 ```
 
-`ask` streams the answer into the Shell (Ctrl+C stops it; it knows the Shell's commands and the current directory), `ai` lists the models. **Chat** in the Workbench menu (Alt+J) opens a conversation window; Escape or Stop ends an answer. Programs may ask too, text in and text out: `await ai.ask('Say hello', { maxTokens: 20 })` in JavaScript, the import `bos.ai_ask` in WebAssembly. Reset to Factory Defaults removes the downloaded models as well.
+`ask` streams the answer into the Shell (Ctrl+C stops it; it knows the Shell's commands and the current directory), `ai` lists the models. **Chat** in the Workbench menu (Alt+J) opens a conversation window; Escape or Stop ends an answer.
+
+**AI Shell** in the Workbench menu, or `aishell` in any Shell, goes further: say what you want done in plain words, and the model chooses the commands and runs them as if you had typed them.
+
+```
+AI 1.Work:> make a drawer Old and move the notes into it
+  makedir Old
+  rename Notes.txt Old/Notes.txt
+Run this? (y/n) y
+AI 1.Work:> makedir Old
+AI 1.Work:> rename Notes.txt Old/Notes.txt
+AI 1.Work:> run the hello program
+AI 1.Work:> run Projects/Hello.js
+```
+
+A grammar holds its answer to at most four lines of the Shell's own commands, so it cannot wander off into prose or another system's commands, though it can still pick the wrong ones. It asks first before anything is deleted, renamed or written over (`aishell yolo` stops asking), a line that begins with `!` runs as typed, and `aishell off` ends it. `do <request>` does the same for one line in an ordinary Shell. Everything it runs stays inside the sandbox of Browser OS.
+
+Programs may ask too, text in and text out: `await ai.ask('Say hello', { maxTokens: 20 })` in JavaScript, the import `bos.ai_ask` in WebAssembly. Reset to Factory Defaults removes the downloaded models as well.
 
 It runs on the processor, on one thread (GitHub Pages cannot send the headers that several would need). It was tried in Chrome. A browser without WebAssembly's relaxed SIMD may refuse it, because wllama's fallback for those would load code from a CDN, which Browser OS does not do; Safari and Firefox were not tried.
 

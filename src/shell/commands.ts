@@ -3,7 +3,8 @@ import { decodePcm, pcmFormat, recordingLength } from '../sound/pcm';
 import { parseTune, SoundError, type Note, type Sample } from '../sound/tune';
 import { formatEntry, type SysLog } from '../syslog';
 import { formatDate, formatDateWithDay } from './date';
-import type { Token } from './tokenize';
+import type { AiMode } from './shell';
+import { quote, type Token } from './tokenize';
 
 /** A failure the user caused: shown as text, never a crash. */
 export class ShellError extends Error {
@@ -74,12 +75,21 @@ export interface ShellHost {
    * the Shell's resume(), as after a program.
    */
   ask?(messages: ShellChatMessage[]): void;
+  /**
+   * Has the language model turn a request in plain words into command lines and runs them
+   * in this Shell (see do.ts), in this Shell's window. With `confirm`, lines that destroy
+   * something are agreed to first. Returns at once; when it is over, the host must call the
+   * Shell's resume(), as after a program.
+   */
+  do?(request: string, options: { confirm: boolean }): void;
 }
 
 export interface CommandContext {
   fs: FileSystem;
   /** The current directory, absolute. Assigning it changes directory. */
   cwd: string;
+  /** Whether the Shell takes plain language; assigning it switches. */
+  aiMode: AiMode;
   /** Adds one line (or several, separated by newlines) to the output. */
   print(text: string): void;
   /** Asks the window to clear its scrollback. */
@@ -101,6 +111,8 @@ export interface CommandContext {
   compile(source: string, output: string): void;
   /** Starts an answer of the language model in the Shell's window; a script waits as for a program. */
   ask(messages: ShellChatMessage[]): void;
+  /** Turns a request in plain words into command lines and runs them; a script waits as for a program. */
+  do(request: string): void;
 }
 
 export interface Command {
@@ -273,7 +285,10 @@ export const COMMANDS = new Map<string, Command>(
       summary: 'Show the contents of files',
       run(ctx, args) {
         for (const name of expect(args, 1)) {
-          ctx.print(ctx.fs.readFile(resolvePath(name, ctx.cwd)).replace(/\n$/, ''));
+          const path = resolvePath(name, ctx.cwd);
+          // A binary file would only fill the window with noise; hex shows its bytes.
+          if (ctx.fs.stat(path).binary) throw new ShellError(`${name}: Object is not a text file; try hex ${quote(name)}`);
+          ctx.print(ctx.fs.readFile(path).replace(/\n$/, ''));
         }
       },
     },
@@ -461,6 +476,38 @@ export const COMMANDS = new Map<string, Command>(
           { role: 'system', content: askSystemPrompt(ctx.cwd) },
           { role: 'user', content: args.map((arg) => arg.text).join(' ') },
         ]);
+      },
+    },
+
+    do: {
+      usage: 'do <request>',
+      summary: 'Have the language model turn plain words into commands and run them',
+      run(ctx, args) {
+        if (args.length === 0) throw new ShellError('Usage: do <request>');
+        ctx.do(args.map((arg) => arg.text).join(' '));
+      },
+    },
+
+    aishell: {
+      usage: 'aishell [on|off|yolo]',
+      summary: 'Type plain words instead of commands (yolo: never ask first)',
+      run(ctx, args) {
+        const [word = ctx.aiMode === 'off' ? 'on' : 'off'] = expect(args, 0, 1);
+        const mode = word.toLowerCase();
+        if (mode !== 'on' && mode !== 'off' && mode !== 'yolo') throw new ShellError('Usage: aishell [on|off|yolo]');
+        if (mode !== 'off' && !ctx.host.do) throw new ShellError('aishell: No language model in this system');
+        ctx.aiMode = mode;
+        if (mode === 'off') {
+          ctx.print('AI Shell off: lines are commands again.');
+          return;
+        }
+        ctx.print('AI Shell on: say what you want done, in plain words. The commands it chooses run as if typed;');
+        ctx.print(
+          mode === 'yolo'
+            ? 'nothing is asked first, not even before deleting. Start a line with ! to run it as it is.'
+            : 'it asks before deleting or replacing anything. Start a line with ! to run it as it is.',
+        );
+        ctx.print('aishell off ends it.');
       },
     },
 

@@ -7,7 +7,7 @@ import { createSandbox, startProcess } from '../process';
 import { STARTUP_SEQUENCE } from '../seed';
 import { MemoryBackend, type StorageBackend } from '../storage/backend';
 import { SysLog } from '../syslog';
-import { formatDate, quote, Shell, ShellError } from '../shell';
+import { buildDoRequest, carryOut, formatDate, quote, Shell, ShellError } from '../shell';
 import { decodePcm, Sound, SoundError } from '../sound';
 import { isWasm } from '../wasm/listing';
 import { createAboutView, type AboutView } from './about';
@@ -164,6 +164,36 @@ export function mountDesktop(
             );
             return { kill: (reason) => answer.stop(reason) };
           }),
+        // Plain words become command lines: the model's answer is held to them by a grammar,
+        // and they run in this Shell while the window is still lent to the `do`.
+        do: (request, { confirm }) =>
+          view.runProgram((io) => {
+            const { messages, grammar } = buildDoRequest(fs, shell.cwd, request);
+            let text = '';
+            let answer;
+            try {
+              answer = ai.ask({ messages, grammar, maxTokens: 160, temperature: 0.1 }, { onText: (t) => (text += t), onNotice: io.print });
+            } catch (e) {
+              if (e instanceof AiError) throw new ShellError(`do: ${e.message}`);
+              throw e;
+            }
+            const doIO = { echo: io.echo, print: io.print, confirm: (q: string) => io.input(q).then((a) => /^y/i.test(a.trim())) };
+            answer.done
+              .then(() => carryOut(shell, text, doIO, { confirm }))
+              .then(
+                ({ error, rest }) => {
+                  io.exit(error, rest);
+                  update();
+                },
+                (e: unknown) => io.exit(e instanceof Error ? e.message : String(e)),
+              );
+            return {
+              kill: (reason) => {
+                answer.stop(reason);
+                io.exit(reason); // also while it waits for a yes or no
+              },
+            };
+          }),
         runProgram: (path, source, args) =>
           view.runProgram((io) => {
             const programWindows = new ProgramWindows(openProgramWindow);
@@ -178,7 +208,7 @@ export function mountDesktop(
                 cwd: shell.cwd,
                 print: io.print,
                 input: io.input,
-                system: (line) => shell.run(line),
+                system: (line) => shell.runCommand(line),
                 windows: programWindows,
                 sound: programSound,
                 ai: programAi,
@@ -812,6 +842,11 @@ export function mountDesktop(
         { label: 'Empty Trashcan...', enabled: () => listTrash(fs).length > 0, run: emptyTrashcan },
         { label: 'System Log', run: openSysLog },
         { label: 'Chat', shortcut: 'J', run: openChat },
+        {
+          label: 'AI Shell',
+          enabled: () => processes.size < MAX_SHELLS,
+          run: () => openShell({ run: 'aishell on' }),
+        },
         { label: 'AI Models...', run: openAiModels },
         { label: () => (sound.on ? 'Sound Off' : 'Sound On'), run: () => sound.setOn(!sound.on) },
         { label: 'Reset to Factory Defaults...', run: resetSystem },

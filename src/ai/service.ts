@@ -29,6 +29,8 @@ export interface AiRequest {
   maxTokens?: number;
   /** 0 to 2; 0.7 when not given. */
   temperature?: number;
+  /** A grammar in llama.cpp's GBNF that the answer must follow, as `do` uses to get command lines only. */
+  grammar?: string;
 }
 
 export interface AiOutput {
@@ -47,6 +49,8 @@ export interface Answer {
 
 /** The limits on what may be asked, so that a program cannot make the model work for ever. */
 export const AI_LIMITS = Object.freeze({
+  /** Characters of a grammar. */
+  grammar: 8000,
   /** Messages in one request. */
   messages: 64,
   /** Characters of one request; older turns of a long conversation are left out first. */
@@ -70,9 +74,12 @@ const KEY = 'bos:ai';
  * a fresh copy: known fields only, bounded. A conversation over the limit in characters
  * loses its oldest turns (never the system message or the question).
  */
-export function checkRequest(value: unknown): Required<AiRequest> {
+export function checkRequest(value: unknown): CheckedRequest {
   if (typeof value !== 'object' || value === null) throw new AiError('bad-request', 'The request must be an object');
-  const { messages, maxTokens = 256, temperature = 0.7 } = value as Record<string, unknown>;
+  const { messages, maxTokens = 256, temperature = 0.7, grammar } = value as Record<string, unknown>;
+  if (grammar !== undefined && (typeof grammar !== 'string' || grammar.length > AI_LIMITS.grammar)) {
+    throw new AiError('bad-request', `grammar must be a string of at most ${AI_LIMITS.grammar} characters`);
+  }
   if (!Array.isArray(messages) || messages.length === 0) throw new AiError('bad-request', 'messages must be a list that is not empty');
   if (messages.length > AI_LIMITS.messages) throw new AiError('bad-request', `At most ${AI_LIMITS.messages} messages`);
   const checked = messages.map((m: unknown, i): ChatMessage => {
@@ -92,8 +99,13 @@ export function checkRequest(value: unknown): Required<AiRequest> {
   const size = (list: ChatMessage[]) => list.reduce((sum, m) => sum + m.content.length, 0);
   if (size([...system, question]) > AI_LIMITS.chars) throw new AiError('bad-request', `The question is too long (at most ${AI_LIMITS.chars} characters)`);
   while (checked.length > 0 && size([...system, ...checked, question]) > AI_LIMITS.chars) checked.shift();
-  return { messages: [...system, ...checked, question], maxTokens: maxTokens as number, temperature };
+  const request: CheckedRequest = { messages: [...system, ...checked, question], maxTokens: maxTokens as number, temperature };
+  if (grammar !== undefined) request.grammar = grammar;
+  return request;
 }
+
+/** A request as `checkRequest` hands it on: every field but the grammar filled in. */
+export type CheckedRequest = Required<Omit<AiRequest, 'grammar'>> & { grammar?: string };
 
 export interface AiOptions {
   log?: SysLog;
@@ -320,7 +332,7 @@ export class Ai {
     const model = this.active();
     if (!model) throw new AiError('no-model', NO_MODEL);
     if (this.busy) throw new AiError('busy', 'The language model is busy with another answer');
-    const { messages, maxTokens, temperature } = checkRequest(request);
+    const { messages, maxTokens, temperature, grammar } = checkRequest(request);
     this.busy = true;
     const abort = new AbortController();
     let stopReason = 'Stopped';
@@ -351,7 +363,7 @@ export class Ai {
         if (abort.signal.aborted) throw new AiError('stopped', stopReason);
         await engine.chat(
           messages,
-          { maxTokens, temperature },
+          grammar === undefined ? { maxTokens, temperature } : { maxTokens, temperature, grammar },
           (text) => {
             if (abort.signal.aborted || text === '') return;
             spoken = true;
