@@ -13,6 +13,10 @@ A sandbox operating system like Commodore Amiga Workbench that lives in the brow
 | ![The Tracker playing a song on four channels](docs/screenshots/tracker.png) | ![A Shell where the language model answers with the commands copy and makedir, and the Chat window with a haiku about floppy disks](docs/screenshots/ai-chat.png) |
 | A four-channel music tracker, written by hand in WebAssembly text. | A small language model on your own computer, in the Shell and in a chat. |
 
+## Machines
+
+One browser can run several separate machines, each with its own disks, windows and settings. Add `?machine=<name>` to the address (for example `?machine=lab`) to start another one; without it you get the machine `default`. A machine keeps its disks in the browser's IndexedDB and runs in one tab at a time: open it in a second tab and that tab waits until the first is closed. Reset to Factory Defaults resets only the machine it is chosen on. Versions before this one kept the disks in localStorage; the machine `default` takes them over the first time it starts.
+
 ## Programs
 
 Programs are JavaScript or WebAssembly, and both run in the same sandbox: a worker inside a frame that can reach nothing but the system calls of Browser OS.

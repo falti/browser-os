@@ -1,5 +1,6 @@
 import { Ai, AiError, megabytes } from '../ai';
 import { factoryReset } from '../boot';
+import { DEFAULT_MACHINE } from '../storage/machine';
 import { Compiler } from '../compiler';
 import { createCompilerWorker } from '../compiler/browser-worker';
 import { FsError, resolvePath, type FileSystem } from '../fs';
@@ -56,6 +57,7 @@ const MAX_SHELLS = 8;
  * system and the Shells report to and the System Log window shows. `restart` starts the whole
  * system again (the page reloads); a factory reset needs it. `sound` is the sound system the
  * Shells, the programs and the Workbench's own beep use; by default one that is never heard.
+ * `machine` is the name of the machine this is, shown in the About window.
  */
 export function mountDesktop(
   root: HTMLElement,
@@ -64,6 +66,7 @@ export function mountDesktop(
   log: SysLog = new SysLog(),
   restart: () => void = () => {},
   sound: Sound = new Sound({ store, log }),
+  machine = DEFAULT_MACHINE,
 ): void {
   root.className = 'wb-screen desktop';
   root.innerHTML = `
@@ -377,7 +380,7 @@ export function mountDesktop(
       about.win.activate();
       return;
     }
-    const view = createAboutView(fs, () => about?.win.close());
+    const view = createAboutView(fs, machine, () => about?.win.close());
     const win = windows.open({
       title: 'About',
       content: view.element,
@@ -787,7 +790,7 @@ export function mountDesktop(
     trash = { win, view };
   };
 
-  /** The store was wiped, here or in another tab: stop touching it and start again. */
+  /** The store was wiped: stop touching it and start again. */
   const startAfresh = () => {
     resetting = true;
     restart();
@@ -795,7 +798,7 @@ export function mountDesktop(
 
   const resetSystem = () => {
     ask('Reset to Factory Defaults', {
-      text: 'Erase every file on System: and Work: and start again as new? This cannot be undone.',
+      text: `Erase every file on System: and Work: of the machine "${machine}" and start it again as new? This cannot be undone.`,
       ok: 'Reset',
       cancel: 'Cancel',
       onOk: () => {
@@ -1110,13 +1113,6 @@ export function mountDesktop(
     else if (kind === 'hex') openHexEditor(path);
     else openEditor(path);
   };
-  // Another tab changed the disks.
-  window.addEventListener('storage', (event) => {
-    // Another tab reset the system: the disks under this one are gone.
-    if (event.key?.startsWith('bos:seeded:') && event.newValue === null) startAfresh();
-    else update();
-  });
-
   // The desktop's own icons: one for each disk, the Shell and the Trashcan.
   const icons = root.querySelector<HTMLElement>('.desktop__icons')!;
   const desktopItems: LassoItem[] = [
