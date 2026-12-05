@@ -15,6 +15,8 @@ export interface MachineInUseOptions {
   existing: ReadonlySet<string>;
   /** Goes to an address; the page then starts anew. */
   go(address: string): void;
+  /** The address of the hypervisor, where all machines are listed. */
+  hypervisor: string;
   log?: SysLog;
 }
 
@@ -52,6 +54,7 @@ export function showMachineInUse(screen: HTMLElement, options: MachineInUseOptio
     <p class="machine-requester__note"></p>
     <p class="machine-requester__address"><a class="about__link"></a></p>
     <p class="machine-requester__wait"></p>
+    <p>All machines: <a class="about__link machine-requester__hypervisor">Hypervisor</a></p>
     <div class="requester__actions"><button class="btn btn--primary" type="submit">Start</button></div>`;
   const input = form.querySelector('input')!;
   const error = form.querySelector<HTMLElement>('.error')!;
@@ -61,6 +64,7 @@ export function showMachineInUse(screen: HTMLElement, options: MachineInUseOptio
   form.querySelector('.machine-requester__busy')!.textContent = `The machine "${options.machine}" is already running in another tab. A machine runs in one tab at a time.`;
   form.querySelector('.machine-requester__wait')!.textContent = `Or wait: "${options.machine}" starts here by itself when the other tab is closed.`;
   input.value = options.suggestion;
+  form.querySelector<HTMLAnchorElement>('.machine-requester__hypervisor')!.href = options.hypervisor;
 
   const chosen = () => input.value.trim().toLowerCase();
   const refresh = () => {
@@ -89,7 +93,7 @@ export function showMachineInUse(screen: HTMLElement, options: MachineInUseOptio
   refresh();
 
   const width = 500;
-  const height = 390;
+  const height = 420;
   const win = windows.open({
     title: 'Machine in use',
     content: form,

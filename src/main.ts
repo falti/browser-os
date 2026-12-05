@@ -6,9 +6,22 @@ import { createTabsLink, Network } from './net';
 import { Sound } from './sound';
 import { createWebAudio } from './sound/web-audio';
 import { IndexedDbStore } from './storage/indexeddb';
-import { databaseName, lockName, machineFromSearch, machineOfDatabase, machineOfLock, openMachineStore, suggestMachineName } from './storage/machine';
+import {
+  asksToShow,
+  ATTENTION_CHANNEL,
+  databaseName,
+  hypervisorAddress,
+  lockName,
+  machineFromSearch,
+  machineOfDatabase,
+  machineOfLock,
+  openMachineStore,
+  suggestMachineName,
+  wantsHypervisor,
+} from './storage/machine';
 import { LoggingBackend, SysLog } from './syslog';
 import { mountDesktop } from './ui/desktop';
+import { mountHypervisor } from './ui/hypervisor';
 import { showMachineInUse } from './ui/machine-requester';
 
 const log = new SysLog();
@@ -82,6 +95,7 @@ function holdMachine(machine: string): Promise<void> {
           running,
           existing,
           go: (address) => location.assign(address),
+          hypervisor: hypervisorAddress(location.href),
           log,
         });
       });
@@ -105,7 +119,91 @@ function legacyStorage(): Storage | null {
   }
 }
 
+/**
+ * The hypervisor may ask this machine's tab to show itself. A page may not switch tabs, so it
+ * asks the browser for the focus (which most refuse to a tab in the background) and makes its
+ * title blink until the tab is looked at, or for ten seconds.
+ */
+function answerAttention(machine: string): void {
+  if (typeof BroadcastChannel !== 'function') return;
+  const channel = new BroadcastChannel(ATTENTION_CHANNEL);
+  let blinking: ReturnType<typeof setInterval> | undefined;
+  channel.onmessage = (event: MessageEvent) => {
+    if (!asksToShow(event.data, machine) || blinking !== undefined) return;
+    window.focus();
+    const title = document.title;
+    let count = 0;
+    const stop = () => {
+      clearInterval(blinking);
+      blinking = undefined;
+      document.title = title;
+    };
+    blinking = setInterval(() => {
+      count++;
+      if (count > 20 || (document.visibilityState === 'visible' && count > 2)) stop();
+      else document.title = count % 2 ? `*** ${machine} is here ***` : title;
+    }, 500);
+  };
+}
+
+/** Hands text to the user as a file to keep. */
+function download(fileName: string, text: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Asks the user for a file; resolves with its text, or null when none was chosen. */
+function pickFile(): Promise<string | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      if (!file) resolve(null);
+      else file.text().then(resolve, () => resolve(null));
+    });
+    input.addEventListener('cancel', () => resolve(null));
+    input.click();
+  });
+}
+
+/** The page as the hypervisor (`?hypervisor`): no machine of its own, a list of them all. */
+function startHypervisor(): void {
+  document.title = 'Browser OS: Hypervisor';
+  const locks = navigator.locks as LockManager | undefined;
+  mountHypervisor(screen, {
+    href: location.href,
+    running: async () => (locks ? (await knownMachines(locks)).running : new Set()),
+    openTab: (address, target) => {
+      // Not "noopener": the handle is what lets the hypervisor switch to the tab later. The
+      // tab itself gets no way back to this page.
+      const tab = window.open(address, target);
+      if (tab) tab.opener = null;
+      return tab;
+    },
+    callAttention: (machine) => {
+      const channel = new BroadcastChannel(ATTENTION_CHANNEL);
+      channel.postMessage({ type: 'show', machine });
+      channel.close();
+    },
+    download,
+    pickFile,
+    log,
+  });
+  log.info('boot', 'Hypervisor ready');
+  Object.assign(globalThis, { bos: { log } });
+}
+
 async function start(): Promise<void> {
+  if (wantsHypervisor(location.search)) {
+    startHypervisor();
+    return;
+  }
   const { name: machine, problem } = machineFromSearch(location.search);
   if (problem) log.warn('boot', problem);
   if (machine !== 'default') document.title = `Browser OS: ${machine}`;
@@ -141,6 +239,7 @@ async function start(): Promise<void> {
   if (typeof BroadcastChannel === 'function') net.attach(createTabsLink());
   else log.warn('net', 'This browser has no BroadcastChannel: only this machine is reachable');
   mountDesktop(screen, fs, storage, log, restart, sound, machine, net);
+  answerAttention(machine);
   log.info('boot', 'Desktop ready');
 
   // For poking around from the browser console.

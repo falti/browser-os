@@ -59,6 +59,26 @@ export function machineAddress(href: string, name: string): string {
   return url.toString();
 }
 
+/** Whether the page's address asks for the hypervisor (`?hypervisor`) instead of a machine. */
+export function wantsHypervisor(search: string): boolean {
+  return new URLSearchParams(search).has('hypervisor');
+}
+
+/** The address of the page of a machine, from any address of this page (the hypervisor's too). */
+export function machinePageAddress(href: string, name: string): string {
+  const url = new URL(href);
+  url.searchParams.delete('hypervisor');
+  return machineAddress(url.toString(), name);
+}
+
+/** The address of the hypervisor, from any address of this page. */
+export function hypervisorAddress(href: string): string {
+  const url = new URL(href);
+  url.searchParams.delete('machine');
+  url.searchParams.set('hypervisor', '');
+  return url.toString().replace(/hypervisor=(?=&|#|$)/, 'hypervisor');
+}
+
 /** The machine a database belongs to, or null for a database that is not a machine's. */
 export function machineOfDatabase(database: string): string | null {
   const prefix = 'bos-machine-';
@@ -73,6 +93,14 @@ export function machineOfLock(lock: string): string | null {
   if (!lock.startsWith(prefix)) return null;
   const name = lock.slice(prefix.length);
   return machineNameProblem(name) === null ? name : null;
+}
+
+/** Where the hypervisor asks a machine's tab to draw attention to itself: `{ type: 'show', machine }`. */
+export const ATTENTION_CHANNEL = 'bos-machines';
+
+/** Whether a message on that channel asks `machine` to show itself. Anything else is ignored. */
+export function asksToShow(data: unknown, machine: string): boolean {
+  return typeof data === 'object' && data !== null && (data as Record<string, unknown>).type === 'show' && (data as Record<string, unknown>).machine === machine;
 }
 
 /** The IndexedDB database of a machine. */

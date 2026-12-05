@@ -17,6 +17,8 @@ A sandbox operating system like Commodore Amiga Workbench that lives in the brow
 
 One browser can run several separate machines, each with its own disks, windows and settings. Add `?machine=<name>` to the address (for example `?machine=lab`) to start another one; without it you get the machine `default`. A machine keeps its disks in the browser's IndexedDB and runs in one tab at a time: open it in a second tab and that tab offers, in a requester, to start another machine instead (with a name it suggests and you can change), or starts by itself once the first tab is closed. Reset to Factory Defaults resets only the machine it is chosen on. Versions before this one kept the disks in localStorage; the machine `default` takes them over the first time it starts.
 
+**Machines...** in the Workbench menu opens the hypervisor (`?hypervisor`): every machine of this browser in a list, whether it runs and how much it keeps, and buttons to open one in a new tab or in a window right there (several side by side; a double click opens too, and on a machine that runs it shows where: its window comes to the front, its tab is switched to, or, for a tab the hypervisor did not open, that tab's title blinks so you can find it), make a new one, clone, rename, export to a file, import from one, or delete. A machine that runs cannot be renamed or deleted; one exported while it runs is saved as far as it was written. An exported file is a whole machine: disks, windows and settings, ready to import here or in another browser. The language models you installed are shared by all machines, and a factory reset keeps those another machine still uses.
+
 ### Network
 
 The machines of one browser are on a network together. In a Shell:

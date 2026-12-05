@@ -1,6 +1,7 @@
-import { Ai, AiError, megabytes } from '../ai';
+import { Ai, AiError, installedModels, megabytes } from '../ai';
 import { factoryReset } from '../boot';
-import { DEFAULT_MACHINE } from '../storage/machine';
+import { DEFAULT_MACHINE, hypervisorAddress } from '../storage/machine';
+import { listMachines, readMachine } from '../storage/machines';
 import { Compiler } from '../compiler';
 import { createCompilerWorker } from '../compiler/browser-worker';
 import { FsError, resolvePath, type FileSystem } from '../fs';
@@ -50,6 +51,21 @@ import { windowKey, WindowMemory, type SavedWindow } from './window-memory';
 
 /** Also what stops a Startup-Sequence that says "newshell" from opening windows forever. */
 const MAX_SHELLS = 8;
+
+/** The language models the other machines of this browser have installed. Never rejects. */
+async function modelsOfOtherMachines(machine: string): Promise<Set<string>> {
+  const keep = new Set<string>();
+  try {
+    for (const other of await listMachines()) {
+      if (other === machine) continue;
+      for (const id of installedModels((await readMachine(other)).get('bos:ai'))) keep.add(id);
+    }
+  } catch {
+    // Unknown: better keep every file than delete one another machine needs.
+    return new Set(['*']);
+  }
+  return keep;
+}
 
 /**
  * Builds the screen: the title bar with its menus, the desktop with its icons, and the windows
@@ -850,8 +866,9 @@ export function mountDesktop(
       ok: 'Reset',
       cancel: 'Cancel',
       onOk: () => {
-        // The model files live outside the store; they go first, while the store still says which.
-        const models = ai.hasFiles ? ai.removeAll() : Promise.resolve();
+        // The model files live outside the store and are shared by all machines: those no
+        // other machine has installed go first, while the store still says which.
+        const models = ai.hasFiles ? modelsOfOtherMachines(machine).then((keep) => ai.removeAll(keep)) : Promise.resolve();
         void models.then(() => {
           factoryReset(store, log);
           startAfresh();
@@ -1019,6 +1036,7 @@ export function mountDesktop(
         },
         { label: 'AI Models...', run: openAiModels },
         { label: () => (sound.on ? 'Sound Off' : 'Sound On'), run: () => sound.setOn(!sound.on) },
+        { label: 'Machines...', run: () => window.open(hypervisorAddress(location.href), '_blank', 'noopener') },
         { label: 'Reset to Factory Defaults...', run: resetSystem },
         { label: 'About...', run: openAbout },
       ],

@@ -69,6 +69,16 @@ interface Settings {
 
 const KEY = 'bos:ai';
 
+/** The models a machine's `bos:ai` setting says are installed; nothing for anything unreadable. */
+export function installedModels(setting: string | null | undefined): string[] {
+  try {
+    const data = JSON.parse(setting ?? 'null') as Partial<Settings> | null;
+    return Array.isArray(data?.installed) ? data.installed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Checks a request from outside (the Shell, a window, a program in its sandbox) and returns
  * a fresh copy: known fields only, bounded. A conversation over the limit in characters
@@ -285,13 +295,18 @@ export class Ai {
     return this.downloads.size > 0 || this.settings().installed.length > 0;
   }
 
-  /** Removes the files of every model, for a factory reset. Never rejects. */
-  async removeAll(): Promise<void> {
+  /**
+   * Removes the files of every model, for a factory reset, except those in `keep`: the files
+   * are the browser's, shared by all its machines, and another machine may still use them
+   * (`*` keeps them all).
+   * Never rejects.
+   */
+  async removeAll(keep: ReadonlySet<string> = new Set()): Promise<void> {
     for (const { abort } of this.downloads.values()) abort.abort();
     try {
       const engine = await this.getEngine();
       await engine.unload();
-      for (const model of MODELS) await engine.remove(model.url);
+      for (const model of MODELS) if (!keep.has(model.id) && !keep.has('*')) await engine.remove(model.url);
     } catch (e) {
       this.log?.warn('ai', `Could not remove the models: ${e instanceof Error ? e.message : String(e)}`);
     }

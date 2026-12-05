@@ -13,6 +13,10 @@ import {
   machineOfLock,
   suggestMachineName,
   openMachineStore,
+  hypervisorAddress,
+  machinePageAddress,
+  wantsHypervisor,
+  asksToShow,
 } from '../src/storage/machine';
 
 /** An AsyncStore in memory that records its batches and can be told to refuse them. */
@@ -219,6 +223,22 @@ describe('a name for another machine', () => {
     expect(machineAddress('https://x.io/browser-os/', 'lab')).toBe('https://x.io/browser-os/?machine=lab');
     expect(machineAddress('https://x.io/?machine=a&debug=1#top', 'b-2')).toBe('https://x.io/?machine=b-2&debug=1#top');
     expect(machineAddress('https://x.io/?machine=lab', DEFAULT_MACHINE)).toBe('https://x.io/');
+  });
+
+  it('goes between the hypervisor and the machines', () => {
+    expect(wantsHypervisor('?hypervisor')).toBe(true);
+    expect(wantsHypervisor('?machine=lab')).toBe(false);
+    expect(hypervisorAddress('https://x.io/os/?machine=lab#a')).toBe('https://x.io/os/?hypervisor#a');
+    expect(machinePageAddress('https://x.io/os/?hypervisor', 'lab')).toBe('https://x.io/os/?machine=lab');
+    expect(machinePageAddress('https://x.io/os/?hypervisor', DEFAULT_MACHINE)).toBe('https://x.io/os/');
+  });
+
+  it('knows when the hypervisor asks a machine to show itself', () => {
+    expect(asksToShow({ type: 'show', machine: 'lab' }, 'lab')).toBe(true);
+    expect(asksToShow({ type: 'show', machine: 'lab' }, 'default')).toBe(false);
+    expect(asksToShow({ type: 'eval', machine: 'lab' }, 'lab')).toBe(false);
+    expect(asksToShow('show lab', 'lab')).toBe(false);
+    expect(asksToShow(null, 'lab')).toBe(false);
   });
 
   it('reads machine names from databases and locks', () => {
