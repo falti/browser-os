@@ -2,6 +2,7 @@ import './styles/workbench-retro/tokens.css';
 import './styles/workbench-retro/bundle.css';
 import './styles/app.css';
 import { createFileSystem } from './boot';
+import { createTabsLink, Network } from './net';
 import { Sound } from './sound';
 import { createWebAudio } from './sound/web-audio';
 import { IndexedDbStore } from './storage/indexeddb';
@@ -98,11 +99,15 @@ async function start(): Promise<void> {
   const sound = new Sound({ backend: createWebAudio(), store: storage, log });
   // A restart (after a factory reset) waits until the store has taken every change.
   const restart = () => void backend.flush().then(() => location.reload());
-  mountDesktop(screen, fs, storage, log, restart, sound, machine);
+  // The network: the other machines of this browser, each in its own tab.
+  const net = new Network(machine, { log });
+  if (typeof BroadcastChannel === 'function') net.attach(createTabsLink());
+  else log.warn('net', 'This browser has no BroadcastChannel: only this machine is reachable');
+  mountDesktop(screen, fs, storage, log, restart, sound, machine, net);
   log.info('boot', 'Desktop ready');
 
   // For poking around from the browser console.
-  Object.assign(globalThis, { bos: { fs, log, sound, machine } });
+  Object.assign(globalThis, { bos: { fs, log, sound, machine, net } });
 }
 
 void start();

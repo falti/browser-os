@@ -17,6 +17,19 @@ A sandbox operating system like Commodore Amiga Workbench that lives in the brow
 
 One browser can run several separate machines, each with its own disks, windows and settings. Add `?machine=<name>` to the address (for example `?machine=lab`) to start another one; without it you get the machine `default`. A machine keeps its disks in the browser's IndexedDB and runs in one tab at a time: open it in a second tab and that tab waits until the first is closed. Reset to Factory Defaults resets only the machine it is chosen on. Versions before this one kept the disks in localStorage; the machine `default` takes them over the first time it starts.
 
+### Network
+
+The machines of one browser are on a network together. In a Shell:
+
+```
+net               this machine's name, its links and its open ports
+ping lab          four packets to lab and back, with the time each took
+ping *            which machines are there
+talk lab          type lines to lab and read its answers; run "talk default" on lab too
+```
+
+`talk` ends with Ctrl+C. A machine that is not talking says so, and so does a name no machine answers to. Packets carry text only and travel between tabs of this browser; nothing leaves your computer.
+
 ## Programs
 
 Programs are JavaScript or WebAssembly, and both run in the same sandbox: a worker inside a frame that can reach nothing but the system calls of Browser OS.
@@ -48,7 +61,7 @@ run Projects/Greet.wasm
 
 ### Processes
 
-Everything that runs on in a Shell is a process with a number: programs, compilations, and answers of the language model. `ps` (or `status`) lists them, with the Shell each runs in, what it waits for (`input`, `window`, `sound`, `thinking`, or `running`) and how long it has run; `ps -l` adds its system calls, lines printed, windows and sound channels. `kill <pid>` (or `break`) stops one as Ctrl+C in its Shell would: its windows close, its sound ends, and a script that waited for it stops.
+Everything that runs on in a Shell is a process with a number: programs, compilations, answers of the language model, `ping` and `talk`. `ps` (or `status`) lists them, with the Shell each runs in, what it waits for (`input`, `window`, `sound`, `thinking`, `network`, or `running`) and how long it has run; `ps -l` adds its system calls, lines printed, windows and sound channels. `kill <pid>` (or `break`) stops one as Ctrl+C in its Shell would: its windows close, its sound ends, and a script that waited for it stops.
 
 ```
 ps

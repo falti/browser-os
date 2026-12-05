@@ -10,6 +10,7 @@ import { MemoryBackend, type StorageBackend } from '../storage/backend';
 import { SysLog } from '../syslog';
 import { buildDoRequest, carryOut, formatDate, quote, Shell, ShellError } from '../shell';
 import { decodePcm, Sound, SoundError } from '../sound';
+import { NetError, Network, ping, talk } from '../net';
 import { isWasm } from '../wasm/listing';
 import { createAboutView, type AboutView } from './about';
 import { createAiModelsView } from './ai-models-view';
@@ -57,7 +58,8 @@ const MAX_SHELLS = 8;
  * system and the Shells report to and the System Log window shows. `restart` starts the whole
  * system again (the page reloads); a factory reset needs it. `sound` is the sound system the
  * Shells, the programs and the Workbench's own beep use; by default one that is never heard.
- * `machine` is the name of the machine this is, shown in the About window.
+ * `machine` is the name of the machine this is, shown in the About window, and `net` its
+ * network, which `net`, `ping` and `talk` use; by default one that reaches this machine only.
  */
 export function mountDesktop(
   root: HTMLElement,
@@ -67,6 +69,7 @@ export function mountDesktop(
   restart: () => void = () => {},
   sound: Sound = new Sound({ store, log }),
   machine = DEFAULT_MACHINE,
+  net: Network = new Network(machine, { log }),
 ): void {
   root.className = 'wb-screen desktop';
   root.innerHTML = `
@@ -95,6 +98,16 @@ export function mountDesktop(
   const processTable = new ProcessTable({ log });
 
   const shells = new Map<ManagedWindow, { shell: Shell; process: number }>();
+
+  /** A network error from `ping` or `talk` as the Shell's message. */
+  const netCall = <T,>(command: string, start: () => T): T => {
+    try {
+      return start();
+    } catch (e) {
+      if (e instanceof NetError) throw new ShellError(`${command}: ${e.message}`);
+      throw e;
+    }
+  };
 
   /**
    * Opens a Shell window, or returns false when there are too many already. `like` asks for
@@ -161,6 +174,41 @@ export function mountDesktop(
             return true;
           },
         },
+        net: { machine: net.machine, links: () => net.linkKinds(), ports: () => net.openPorts() },
+        // Both have the window as a program would; Ctrl+C stops them.
+        ping: (target, count) =>
+          lend('ping', `ping ${target} ${count}`, (io, entry) => {
+            const running = netCall('ping', () => ping(net, target, { count, print: io.print }));
+            const waiting = entry.wait('net');
+            void running.done.then((ok) => {
+              waiting();
+              io.exit(ok ? undefined : `ping: No answer from ${target}`);
+            });
+            return {
+              kill: (reason) => {
+                io.exit(reason);
+                running.stop();
+              },
+            };
+          }),
+        talk: (target) =>
+          lend('talk', `talk ${target}`, (io, entry) => {
+            const running = netCall('talk', () =>
+              talk(net, target, {
+                print: io.print,
+                input: (prompt) => {
+                  const answered = entry.wait('input');
+                  return io.input(prompt).then((line) => (answered(), line));
+                },
+              }),
+            );
+            return {
+              kill: (reason) => {
+                running.stop();
+                io.exit(reason);
+              },
+            };
+          }),
         newShell: () => {
           if (!openShell()) throw new ShellError('Too many Shells');
         },

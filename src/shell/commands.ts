@@ -66,6 +66,9 @@ export interface ShellProcesses {
 }
 
 /** Things only the window around a Shell can do. Each may throw ShellError to refuse. */
+/** Names of the well-known ports, for `net`. */
+const PORT_NAMES: Record<number, string> = { 7: 'echo', 517: 'talk' };
+
 export interface ShellHost {
   /** Without it, the Shell is silent: `beep`, `play` and `sound` refuse. */
   sound?: ShellSound;
@@ -107,6 +110,23 @@ export interface ShellHost {
   do?(request: string, options: { confirm: boolean }): void;
   /** Without it, `ps` and `kill` refuse. */
   processes?: ShellProcesses;
+  /** Without it, `net`, `ping` and `talk` refuse. */
+  net?: ShellNet;
+  /**
+   * Starts `ping` (count packets to the echo service of `target`, or of every machine for
+   * `*`) in this Shell's window. Returns at once; when it is over, the host must call the
+   * Shell's resume(), as after a program.
+   */
+  ping?(target: string, count: number): void;
+  /** Starts a `talk` with `target` in this Shell's window; over when stopped (Ctrl+C). */
+  talk?(target: string): void;
+}
+
+/** What `net` shows of this machine's network. */
+export interface ShellNet {
+  machine: string;
+  links(): string[];
+  ports(): number[];
 }
 
 export interface CommandContext {
@@ -138,6 +158,10 @@ export interface CommandContext {
   ask(messages: ShellChatMessage[]): void;
   /** Turns a request in plain words into command lines and runs them; a script waits as for a program. */
   do(request: string): void;
+  /** Starts `ping` in the Shell's window; a script waits as for a program. */
+  ping(target: string, count: number): void;
+  /** Starts `talk` in the Shell's window; a script waits until it is stopped. */
+  talk(target: string): void;
 }
 
 export interface Command {
@@ -639,6 +663,40 @@ export const COMMANDS = new Map<string, Command>(
           const time = formatRunTime(ctx.now() - p.started);
           ctx.print(`${String(p.pid).padStart(5)} ${String(p.shell).padStart(5)} ${p.state.padEnd(8)} ${time.padStart(7)}${extra(p)} ${p.command}`);
         }
+      },
+    },
+
+    net: {
+      usage: 'net',
+      summary: "Show this machine's name, its links and its open ports",
+      run(ctx, args) {
+        expect(args, 0, 0);
+        const { net } = ctx.host;
+        if (!net) throw new ShellError('net: No network in this system');
+        const links = net.links();
+        ctx.print(`Machine: ${net.machine}`);
+        ctx.print(`Links:   ${links.length ? links.join(', ') : 'none (only this machine is reachable)'}`);
+        ctx.print(`Ports:   ${net.ports().map((port) => PORT_NAMES[port] ? `${port} (${PORT_NAMES[port]})` : String(port)).join(', ')}`);
+      },
+    },
+
+    ping: {
+      usage: 'ping <machine>|* [<count>]',
+      summary: 'Send packets to a machine (or every machine) and time the answers',
+      run(ctx, args) {
+        const [target, count = '4'] = expect(args, 1, 2);
+        const n = Number(count);
+        if (!/^\d+$/.test(count) || n < 1 || n > 100) throw new ShellError('ping: The count is a number from 1 to 100');
+        ctx.ping(target!.toLowerCase(), n);
+      },
+    },
+
+    talk: {
+      usage: 'talk <machine>',
+      summary: 'Type lines to another machine and read its answers; Ctrl+C ends',
+      run(ctx, args) {
+        const [target] = expect(args, 1, 1);
+        ctx.talk(target!.toLowerCase());
       },
     },
 
