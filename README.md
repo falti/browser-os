@@ -51,7 +51,7 @@ ps
 kill 3
 ```
 
-**Process Monitor** in the Workbench menu (Alt+P) shows the same table as it changes; select a line and choose Stop... (or press Delete) to stop it. A JavaScript program can read the table with `await proc.list()`, its own line marked `self`, but cannot stop anything with it.
+**Process Monitor** in the Workbench menu (Alt+P) shows the same table as it changes; select a line and choose Stop... (or press Delete) to stop it. A program can read the table, its own line marked, but cannot stop anything with it: `await proc.list()` in JavaScript, `processes()` from `"sys"` in AssemblyScript.
 
 The text editor colours JavaScript, TypeScript and WebAssembly text (`.js`, `.ts`, `.wat`): comments, strings, numbers, keywords and types, and in WebAssembly text also instructions and `$names`.
 
