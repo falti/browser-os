@@ -5,7 +5,7 @@ import { listMachines, readMachine } from '../storage/machines';
 import { Compiler } from '../compiler';
 import { createCompilerWorker } from '../compiler/browser-worker';
 import { FsError, resolvePath, type FileSystem } from '../fs';
-import { createSandbox, ProcessTable, startProcess, STATE_NAMES, type ProcessEntry, type ProcessInfo, type ProcessKind } from '../process';
+import { createSandbox, pipeOf, ProcessTable, startProcess, STATE_NAMES, type ProcessEntry, type ProcessInfo, type ProcessKind } from '../process';
 import { STARTUP_SEQUENCE } from '../seed';
 import { MemoryBackend, type StorageBackend } from '../storage/backend';
 import { SysLog } from '../syslog';
@@ -352,7 +352,7 @@ export function mountDesktop(
               },
             };
           }),
-        runProgram: (path, source, args) =>
+        runProgram: (path, source, args, pipe) =>
           lend(typeof source === 'string' ? 'js' : 'wasm', [path, ...args.map((arg) => (/^[^\s"*;]+$/.test(arg) ? arg : quote(arg)))].join(' '), (io, entry) => {
             // The table counts the program's windows as they open and close, by whoever.
             const programWindows: ProgramWindows = new ProgramWindows((spec, onEvent, onClosed) =>
@@ -388,6 +388,7 @@ export function mountDesktop(
                 name: baseName(path),
                 processes: () => processTable.list(),
                 pid: entry.pid,
+                pipe: pipe && pipeOf(pipe.input, pipe.write),
               },
               monitor: {
                 call: (name, callArgs) => {

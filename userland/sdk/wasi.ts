@@ -72,3 +72,9 @@ export declare function sound_sample(slot: i32, data: usize, length: i32, rate: 
 // @ts-ignore: decorator
 @external("bos", "proc_list")
 export declare function proc_list(buffer: usize, size: i32, used: usize): i32;
+
+@external("bos", "pipe_read")
+export declare function pipe_read(buffer: usize, size: i32, used: usize): i32;
+
+@external("bos", "pipe_write")
+export declare function pipe_write(json: usize, length: i32): i32;

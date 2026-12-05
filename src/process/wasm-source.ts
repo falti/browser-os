@@ -29,7 +29,7 @@ if (typeof WebAssembly.Suspending !== 'function' || typeof WebAssembly.promising
 }
 
 const E = { SUCCESS: 0, ACCES: 2, BADF: 8, BUSY: 10, EXIST: 20, INVAL: 28, IO: 29, ISDIR: 31, NOENT: 44,
-  NOSPC: 51, NOSYS: 52, NOTDIR: 54, NOTEMPTY: 55, NOTSUP: 58, SPIPE: 70, XDEV: 75 };
+  NOBUFS: 42, NOSPC: 51, NOSYS: 52, NOTDIR: 54, NOTEMPTY: 55, NOTSUP: 58, SPIPE: 70, XDEV: 75 };
 const CODES = { 'not-found': E.NOENT, 'exists': E.EXIST, 'not-dir': E.NOTDIR, 'not-file': E.ISDIR,
   'dir-not-empty': E.NOTEMPTY, 'disk-full': E.NOSPC, 'no-volume': E.NOENT, 'invalid-name': E.INVAL,
   'invalid-path': E.INVAL, 'protected': E.ACCES, 'in-use': E.BUSY, 'cross-device': E.XDEV, 'bad-call': E.INVAL, 'bad-sound': E.INVAL,
@@ -415,6 +415,9 @@ const eventText = (event) => {
   return lines.join('\n');
 };
 
+// The JSON of a value read from the pipe that did not fit the buffer, kept for the next call.
+let heldValue = null;
+
 // What Browser OS offers beyond WASI, as the import module "bos". Each goes through a
 // system call like everything else. A tune is handed over as text.
 const bos = {
@@ -474,6 +477,28 @@ const bos = {
     const bytes = encoder.encode(answer).subarray(0, capacity);
     mem().set(bytes, answerPtr);
     view().setUint32(usedPtr, bytes.length, true);
+  }),
+
+  // A pipeline. pipe_read writes the next value handed in as JSON text to the buffer and its
+  // length in bytes to usedPtr, 0 at the end; a value that does not fit is kept for the next
+  // call, which E.NOBUFS says, with the length it needs at usedPtr. pipe_write hands on one
+  // value given as JSON text.
+  pipe_read: waiting(async (ptr, capacity, usedPtr) => {
+    if (heldValue === null) {
+      const value = await pipe.read();
+      if (value === undefined) {
+        view().setUint32(usedPtr, 0, true);
+        return;
+      }
+      heldValue = encoder.encode(JSON.stringify(value));
+    }
+    view().setUint32(usedPtr, heldValue.length, true);
+    if (heldValue.length > capacity) return E.NOBUFS;
+    mem().set(heldValue, ptr);
+    heldValue = null;
+  }),
+  pipe_write: waiting(async (ptr, length) => {
+    await pipe.write(json(ptr, length));
   }),
 
   // The process table, to read: one line for each process, oldest first, its words

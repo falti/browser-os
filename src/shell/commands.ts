@@ -1,10 +1,12 @@
-import { FsError, isInside, resolvePath, type FileSystem } from '../fs';
+import { FsError, isInside, resolvePath, type FileSystem, type Stat } from '../fs';
 import { decodePcm, pcmFormat, recordingLength } from '../sound/pcm';
 import { parseTune, SoundError, type Note, type Sample } from '../sound/tune';
-import { formatEntry, type SysLog } from '../syslog';
+import { formatEntry, type LogLevel, type SysLog } from '../syslog';
 import { formatDate, formatDateWithDay, formatRunTime } from './date';
 import type { AiMode } from './shell';
 import { quote, type Token } from './tokenize';
+import { compareValues, compileExpression, ExprError, parseBlock, truthy, type Scope } from './expr';
+import { cellText, field, formatRecord, formatTable, isRecord, numberField, type JsonRecord, type Value, type View } from './value';
 
 /** A failure the user caused: shown as text, never a crash. */
 export class ShellError extends Error {
@@ -47,6 +49,8 @@ export interface ShellProcess {
   pid: number;
   /** The number of the Shell it runs in, or that it is; 0 for the Workbench. */
   shell: number;
+  /** What runs: "workbench", "shell", "js", "wasm", ... */
+  kind?: string;
   /** Worded already: "running", "input", "window", ... */
   state: string;
   /** In milliseconds since 1970. */
@@ -84,9 +88,10 @@ export interface ShellHost {
    * Starts a program in this Shell's window. `path` is absolute, `source` the text of a
    * JavaScript program or the bytes of a WebAssembly one, `args` the words after its name.
    * Returns at once; the program runs on. When it has ended, the host must call the Shell's
-   * resume().
+   * resume(). `pipe` is its place in the line: the values handed in, and where the values it
+   * writes go (to the commands after it, or to be shown when it has ended).
    */
-  runProgram?(path: string, source: string | Uint8Array, args: string[]): void;
+  runProgram?(path: string, source: string | Uint8Array, args: string[], pipe?: ShellPipe): void;
   /**
    * Starts the compilation of the source file `source` into the program `output` (both
    * absolute) in this Shell's window. Returns at once; when the compiler has ended, the host
@@ -135,8 +140,22 @@ export interface CommandContext {
   cwd: string;
   /** Whether the Shell takes plain language; assigning it switches. */
   aiMode: AiMode;
-  /** Adds one line (or several, separated by newlines) to the output. */
+  /** Adds one line (or several, separated by newlines) to the output: a string value for each. */
   print(text: string): void;
+  /** Hands a value on: to the next command of the line, or to the window or file at its end. */
+  emit(value: Value): void;
+  /** How the values given are shown if they reach the end of the line unchanged; see View. */
+  setView(view: View | undefined): void;
+  /** The values of the command before this one in the line; empty for the first. */
+  input: readonly Value[];
+  /** The view those came with, for a command that hands them on in the same shape. */
+  inputView: View | undefined;
+  /** The variables at hand: the Shell's, or a script's. Blocks see them after the item's fields. */
+  scope: Scope;
+  /** `$( line )` inside a block: the values of a command line. */
+  values(line: string, scope: Scope): Value[];
+  /** A message for the window alone: never handed on, never written to a file by `>`. */
+  note(text: string): void;
   /** Asks the window to clear its scrollback. */
   clear(): void;
   /** What the surrounding window system offers; empty when there is none. */
@@ -149,7 +168,8 @@ export interface CommandContext {
   runScript(text: string): boolean;
   /**
    * Starts a program (JavaScript text or WebAssembly bytes) in the Shell's window and
-   * returns at once. A script that does this waits there until the program has ended.
+   * returns at once. A script that does this waits there until the program has ended, and so
+   * do the commands after it in the line, which then get what it wrote.
    */
   runProgram(path: string, source: string | Uint8Array, args: string[]): void;
   /** Starts the compiler in the Shell's window and returns at once; a script waits as for a program. */
@@ -162,6 +182,14 @@ export interface CommandContext {
   ping(target: string, count: number): void;
   /** Starts `talk` in the Shell's window; a script waits until it is stopped. */
   talk(target: string): void;
+}
+
+/** A program's end of a pipeline. */
+export interface ShellPipe {
+  /** The values the command before it handed on. */
+  input: readonly Value[];
+  /** What it writes, already checked. */
+  write(values: Value[]): void;
 }
 
 export interface Command {
@@ -241,50 +269,307 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 const PROTECTION_BITS = 'hsparwed';
 
+/**
+ * The `{ ... }` block among the arguments, taken out and made a function of the item at hand.
+ * Its errors, in parsing or later, are the command's. Null when there is none.
+ */
+function takeBlock(ctx: CommandContext, args: Token[], command: string): ((item: Value) => Value) | null {
+  const i = args.findIndex((arg) => arg.block);
+  if (i < 0) return null;
+  const [token] = args.splice(i, 1);
+  const worded = (e: unknown): never => {
+    if (e instanceof ExprError) throw new ShellError(`${command}: ${e.message}`);
+    throw e;
+  };
+  try {
+    const run = compileExpression(parseBlock(token!.text), { now: ctx.now, scope: ctx.scope, command: ctx.values });
+    return (item) => {
+      try {
+        return run(item);
+      } catch (e) {
+        return worded(e);
+      }
+    };
+  } catch (e) {
+    return worded(e);
+  }
+}
+
+/** Like takeBlock, but a block there must be: `example` shows how one is written. */
+function needBlock(ctx: CommandContext, args: Token[], command: string, example: string): (item: Value) => Value {
+  const block = takeBlock(ctx, args, command);
+  if (!block) throw new ShellError(`${command}: Put the expression in { }, as in ${example}`);
+  return block;
+}
+
+/** A field of a value, or null: what a name in `select`, `sort` and `group` stands for. */
+function fieldOf(value: Value, name: string): Value {
+  return isRecord(value) && Object.hasOwn(value, name) ? value[name]! : null;
+}
+
+/**
+ * The keys of `sort`, `group` and `measure`, in the order given: a field's name, or a block.
+ * Names may also be separated by commas.
+ */
+function takeKeys(ctx: CommandContext, args: Token[], command: string): ((item: Value) => Value)[] {
+  const keys: ((item: Value) => Value)[] = [];
+  while (args.length > 0) {
+    if (args[0]!.block) {
+      keys.push(takeBlock(ctx, args, command)!);
+      continue;
+    }
+    for (const name of args.shift()!.text.split(',')) if (name !== '') keys.push((item) => fieldOf(item, name));
+  }
+  return keys;
+}
+
+/** A whole number from an argument, at least 0. */
+function count(word: string | undefined, fallback: number): number {
+  if (word === undefined) return fallback;
+  if (!/^\d+$/.test(word)) throw new ShellError(`${word}: Not a number`);
+  return Number(word);
+}
+
+/** A file or directory as a record: what `dir`, `list` and `stat` hand on. */
+function fileRecord(stat: Stat, path: string): JsonRecord {
+  return {
+    name: stat.name,
+    type: stat.type,
+    size: stat.size,
+    protection: stat.protection,
+    modified: stat.modified,
+    binary: stat.binary === true,
+    path,
+  };
+}
+
+/** The entries of a directory as records, or the one file `target` names. */
+function entryRecords(ctx: CommandContext, target: string): JsonRecord[] {
+  const path = ctx.fs.realPath(resolvePath(target, ctx.cwd));
+  const stat = ctx.fs.stat(path);
+  if (stat.type !== 'dir') return [fileRecord(stat, path)];
+  const inside = path.endsWith(':') ? path : `${path}/`;
+  return ctx.fs.readDir(path).map((entry) => fileRecord(entry, `${inside}${entry.name}`));
+}
+
+/** How `dir` shows its records: directories first, then the files in two columns. */
+const dirView: View = (values) => {
+  const lines = values.filter((v) => field(v, 'type') === 'dir').map((v) => `     ${field(v, 'name')} (dir)`);
+  const files = values.filter((v) => field(v, 'type') !== 'dir').map((v) => field(v, 'name'));
+  for (let i = 0; i < files.length; i += 2) lines.push(`  ${files[i]!.padEnd(32)} ${files[i + 1] ?? ''}`.trimEnd());
+  return lines;
+};
+
+/** How `stat` shows its records: "key : value" lines, the date worded, a blank line between. */
+const statView: View = (values) =>
+  values.flatMap((value, i) => [
+    ...(i > 0 ? [''] : []),
+    ...(isRecord(value) ? formatRecord(value, { modified: (v) => (typeof v === 'number' ? formatDate(v) : cellText(v)) }) : [cellText(value)]),
+  ]);
+
+/** How `list` shows its records: a line each with size, protection and date, then a sum. */
+const listView: View = (values) => {
+  if (values.length === 0) return [];
+  let files = 0;
+  let bytes = 0;
+  const lines = values.map((v) => {
+    const dir = field(v, 'type') === 'dir';
+    if (!dir) {
+      files++;
+      bytes += numberField(v, 'size');
+    }
+    const size = dir ? 'Dir' : String(numberField(v, 'size'));
+    return `${field(v, 'name').padEnd(24)} ${size.padStart(8)} ${field(v, 'protection')} ${formatDate(numberField(v, 'modified'))}`;
+  });
+  const dirs = values.length - files;
+  lines.push(`${plural(files, 'file', 'files')} - ${plural(dirs, 'directory', 'directories')} - ${plural(bytes, 'byte', 'bytes')}`);
+  return lines;
+};
+
 export const COMMANDS = new Map<string, Command>(
   Object.entries({
     dir: {
       usage: 'dir [path]',
-      summary: 'Show the names in a directory',
+      summary: 'Show the names in a directory (a record for each)',
       run(ctx, args) {
         const [target = ''] = expect(args, 0, 1);
-        const path = resolvePath(target, ctx.cwd);
-        const stat = ctx.fs.stat(path);
-        const entries = stat.type === 'dir' ? ctx.fs.readDir(path) : [stat];
-        for (const e of entries) if (e.type === 'dir') ctx.print(`     ${e.name} (dir)`);
-        const files = entries.filter((e) => e.type === 'file').map((e) => e.name);
-        for (let i = 0; i < files.length; i += 2) {
-          ctx.print(`  ${files[i]!.padEnd(32)} ${files[i + 1] ?? ''}`.trimEnd());
-        }
+        for (const entry of entryRecords(ctx, target)) ctx.emit(entry);
+        ctx.setView(dirView);
       },
     },
 
     list: {
       usage: 'list [path]',
-      summary: 'Show names with size, protection and date',
+      summary: 'Show names with size, protection and date (a record for each)',
       run(ctx, args) {
         const [target = ''] = expect(args, 0, 1);
-        const path = resolvePath(target, ctx.cwd);
-        const stat = ctx.fs.stat(path);
-        const entries = stat.type === 'dir' ? ctx.fs.readDir(path) : [stat];
-        if (entries.length === 0) {
-          ctx.print(`Directory "${ctx.fs.realPath(path)}" is empty`);
-          return;
-        }
-        let files = 0;
-        let bytes = 0;
-        for (const e of entries) {
-          const size = e.type === 'dir' ? 'Dir' : String(e.size);
-          ctx.print(`${e.name.padEnd(24)} ${size.padStart(8)} ${e.protection} ${formatDate(e.modified)}`);
-          if (e.type === 'file') {
-            files++;
-            bytes += e.size;
+        const entries = entryRecords(ctx, target);
+        if (entries.length === 0) ctx.note(`Directory "${ctx.fs.realPath(resolvePath(target, ctx.cwd))}" is empty`);
+        for (const entry of entries) ctx.emit(entry);
+        ctx.setView(listView);
+      },
+    },
+
+    stat: {
+      usage: 'stat <name> [...]',
+      summary: 'Show what is known of files and directories (a record for each)',
+      run(ctx, args) {
+        for (const name of expect(args, 1)) ctx.emit(fileRecord(ctx.fs.stat(resolvePath(name, ctx.cwd)), ctx.fs.realPath(resolvePath(name, ctx.cwd))));
+        ctx.setView(statView);
+      },
+    },
+
+    tojson: {
+      usage: 'tojson [-c]',
+      summary: 'Turn the values handed in into JSON text; -c on one line',
+      run(ctx, args) {
+        const compact = takeFlags(args).includes('c');
+        expect(args, 0, 0);
+        const value = ctx.input.length === 1 ? ctx.input[0]! : ctx.input;
+        ctx.print(compact ? JSON.stringify(value) : JSON.stringify(value, null, 2));
+      },
+    },
+
+    where: {
+      usage: 'where { condition }',
+      summary: 'Keep the values for which the condition holds: list | where { size > 1000 }',
+      run(ctx, args) {
+        const test = needBlock(ctx, args, 'where', 'where { size > 1000 }');
+        expect(args, 0, 0);
+        for (const value of ctx.input) if (truthy(test(value))) ctx.emit(value);
+        ctx.setView(ctx.inputView);
+      },
+    },
+
+    each: {
+      usage: 'each { expression }',
+      summary: 'Hand on the expression for each value: list | each { name }',
+      run(ctx, args) {
+        const map = needBlock(ctx, args, 'each', 'each { name.toUpperCase() }');
+        expect(args, 0, 0);
+        for (const value of ctx.input) ctx.emit(map(value));
+      },
+    },
+
+    select: {
+      usage: 'select <field> [...]',
+      summary: 'Keep these fields of each record: list | select name, size',
+      run(ctx, args) {
+        const names = expect(args, 1).flatMap((word) => word.split(',')).filter((name) => name !== '');
+        if (names.length === 0) throw new ShellError('Required argument missing');
+        for (const value of ctx.input) ctx.emit(Object.fromEntries(names.map((name) => [name, fieldOf(value, name)])) as JsonRecord);
+      },
+    },
+
+    sort: {
+      usage: 'sort [-r] [<field> | { expression }] [...]',
+      summary: 'Sort the values, by fields or expressions; -r turns the order round',
+      run(ctx, args) {
+        const reverse = takeFlags(args).includes('r');
+        const keys = takeKeys(ctx, args, 'sort');
+        const rows = ctx.input.map((value) => ({ value, keys: keys.length ? keys.map((key) => key(value)) : [value] }));
+        rows.sort((a, b) => {
+          for (let i = 0; i < a.keys.length; i++) {
+            const order = compareValues(a.keys[i]!, b.keys[i]!);
+            if (order !== 0) return reverse ? -order : order;
           }
+          return 0;
+        });
+        for (const row of rows) ctx.emit(row.value);
+        ctx.setView(ctx.inputView);
+      },
+    },
+
+    first: {
+      usage: 'first [count]',
+      summary: 'Keep the first values (1 if not told)',
+      run(ctx, args) {
+        const [n] = expect(args, 0, 1);
+        for (const value of ctx.input.slice(0, count(n, 1))) ctx.emit(value);
+        ctx.setView(ctx.inputView);
+      },
+    },
+
+    last: {
+      usage: 'last [count]',
+      summary: 'Keep the last values (1 if not told)',
+      run(ctx, args) {
+        const [n] = expect(args, 0, 1);
+        const keep = count(n, 1);
+        for (const value of keep === 0 ? [] : ctx.input.slice(-keep)) ctx.emit(value);
+        ctx.setView(ctx.inputView);
+      },
+    },
+
+    count: {
+      usage: 'count',
+      summary: 'Count the values handed in',
+      run(ctx, args) {
+        expect(args, 0, 0);
+        ctx.emit(ctx.input.length);
+      },
+    },
+
+    group: {
+      usage: 'group <field> | { expression }',
+      summary: 'Gather the values by a field or expression: a record with name, count and items for each',
+      run(ctx, args) {
+        const keys = takeKeys(ctx, args, 'group');
+        if (keys.length !== 1) throw new ShellError(keys.length ? 'Too many arguments' : 'Required argument missing');
+        const groups = new Map<string, { name: Value; items: Value[] }>();
+        for (const value of ctx.input) {
+          const name = keys[0]!(value);
+          const id = JSON.stringify(name);
+          const group = groups.get(id) ?? { name, items: [] };
+          group.items.push(value);
+          groups.set(id, group);
         }
-        const dirs = entries.length - files;
-        ctx.print(
-          `${plural(files, 'file', 'files')} - ${plural(dirs, 'directory', 'directories')} - ${plural(bytes, 'byte', 'bytes')}`,
-        );
+        for (const { name, items } of groups.values()) ctx.emit({ name, count: items.length, items });
+        ctx.setView((values) => (values.length ? formatTable(values.map((v) => ({ count: fieldOf(v, 'count'), name: fieldOf(v, 'name') }))) : []));
+      },
+    },
+
+    measure: {
+      usage: 'measure [<field> | { expression }]',
+      summary: 'Count the values, and sum, average, min and max of their numbers: list | measure size',
+      run(ctx, args) {
+        const keys = takeKeys(ctx, args, 'measure');
+        if (keys.length > 1) throw new ShellError('Too many arguments');
+        const key = keys[0] ?? ((value: Value) => value);
+        const numbers = ctx.input.map(key).filter((n): n is number => typeof n === 'number');
+        const sum = numbers.reduce((a, b) => a + b, 0);
+        ctx.emit({
+          count: ctx.input.length,
+          sum,
+          average: numbers.length ? sum / numbers.length : null,
+          min: numbers.length ? numbers.reduce((a, b) => Math.min(a, b)) : null,
+          max: numbers.length ? numbers.reduce((a, b) => Math.max(a, b)) : null,
+        });
+      },
+    },
+
+    fromjson: {
+      usage: 'fromjson [file]',
+      summary: 'Read JSON text (handed in, or from a file) as values; an array gives its items',
+      run(ctx, args) {
+        const [name] = expect(args, 0, 1);
+        let text: string;
+        if (name !== undefined) {
+          const path = resolvePath(name, ctx.cwd);
+          if (ctx.fs.stat(path).binary) throw new FsError('not-text', name);
+          text = ctx.fs.readFile(path);
+        } else {
+          if (ctx.input.some((value) => typeof value !== 'string')) throw new ShellError('fromjson: What is handed in must be text');
+          text = ctx.input.join('\n');
+        }
+        if (text.trim() === '') return;
+        let value: Value;
+        try {
+          value = JSON.parse(text) as Value;
+        } catch (e) {
+          throw new ShellError(`fromjson: ${(e as Error).message}`);
+        }
+        for (const item of Array.isArray(value) ? value : [value]) ctx.emit(item);
       },
     },
 
@@ -395,16 +680,20 @@ export const COMMANDS = new Map<string, Command>(
 
     info: {
       usage: 'info',
-      summary: 'Show the mounted disks and their free space',
+      summary: 'Show the mounted disks and their free space (a record for each)',
       run(ctx, args) {
         expect(args, 0, 0);
-        ctx.print('Mounted disks:');
-        ctx.print('Unit         Size    Used    Free Full');
         for (const v of ctx.fs.volumes()) {
-          const full = Math.round((v.used / v.capacity) * 100);
-          const cells = [v.capacity, v.used, v.free].map((n) => formatSize(n).padStart(7));
-          ctx.print(`${(v.name + ':').padEnd(9)} ${cells.join(' ')} ${String(full).padStart(3)}%`);
+          ctx.emit({ name: v.name, capacity: v.capacity, used: v.used, free: v.free, full: Math.round((v.used / v.capacity) * 100) });
         }
+        ctx.setView((values) => [
+          'Mounted disks:',
+          'Unit         Size    Used    Free Full',
+          ...values.map((v) => {
+            const cells = ['capacity', 'used', 'free'].map((key) => formatSize(numberField(v, key)).padStart(7));
+            return `${`${field(v, 'name')}:`.padEnd(9)} ${cells.join(' ')} ${String(numberField(v, 'full')).padStart(3)}%`;
+          }),
+        ]);
       },
     },
 
@@ -633,36 +922,62 @@ export const COMMANDS = new Map<string, Command>(
 
     syslog: {
       usage: 'syslog [lines]',
-      summary: 'Show the newest lines of the system log (20 if not told)',
+      summary: 'Show the newest lines of the system log (20 if not told; a record for each)',
       run(ctx, args) {
         const [count = '20'] = expect(args, 0, 1);
         if (!/^\d+$/.test(count)) throw new ShellError(`${count}: Not a number`);
         if (!ctx.log) throw new ShellError('syslog: No system log');
         const entries = ctx.log.entries();
-        for (const entry of entries.slice(Math.max(0, entries.length - Number(count)))) ctx.print(formatEntry(entry));
+        for (const { seq, time, level, source, message } of entries.slice(Math.max(0, entries.length - Number(count)))) {
+          ctx.emit({ seq, time, level, source, message });
+        }
+        ctx.setView((values) =>
+          values.map((v) =>
+            formatEntry({ seq: numberField(v, 'seq'), time: numberField(v, 'time'), level: field(v, 'level') as LogLevel, source: field(v, 'source'), message: field(v, 'message') }),
+          ),
+        );
       },
     },
 
     ps: {
       usage: 'ps [-l]',
-      summary: 'List the processes: the Workbench, the Shells and what runs in them; -l adds counters',
+      summary: 'List the processes: the Workbench, the Shells and what runs in them (a record for each); -l adds counters',
       run(ctx, args) {
         const long = takeFlags(args).includes('l');
         expect(args, 0, 0);
         const { processes } = ctx.host;
         if (!processes) throw new ShellError('ps: No process table');
         const list = processes.list();
-        if (list.length === 0) {
-          ctx.print('No processes are running');
-          return;
-        }
-        const extra = (p?: ShellProcess) =>
-          !long ? '' : p ? ` ${String(p.calls).padStart(6)} ${String(p.lines).padStart(6)} ${String(p.windows).padStart(3)} ${String(p.channels).padStart(3)}` : '  CALLS  LINES WIN SND';
-        ctx.print(`  PID SHELL STATE        TIME${extra()} COMMAND`);
+        if (list.length === 0) ctx.note('No processes are running');
         for (const p of list) {
-          const time = formatRunTime(ctx.now() - p.started);
-          ctx.print(`${String(p.pid).padStart(5)} ${(p.shell > 0 ? String(p.shell) : '-').padStart(5)} ${p.state.padEnd(8)} ${time.padStart(7)}${extra(p)} ${p.command}`);
+          ctx.emit({
+            pid: p.pid,
+            shell: p.shell,
+            kind: p.kind ?? '',
+            state: p.state,
+            started: p.started,
+            command: p.command,
+            calls: p.calls,
+            lines: p.lines,
+            windows: p.windows,
+            channels: p.channels,
+          });
         }
+        const now = ctx.now();
+        ctx.setView((values) => {
+          if (values.length === 0) return [];
+          const counter = (v: Value, key: string, width: number) => String(numberField(v, key)).padStart(width);
+          const extra = (v?: Value) =>
+            !long ? '' : v !== undefined ? ` ${counter(v, 'calls', 6)} ${counter(v, 'lines', 6)} ${counter(v, 'windows', 3)} ${counter(v, 'channels', 3)}` : '  CALLS  LINES WIN SND';
+          return [
+            `  PID SHELL STATE        TIME${extra()} COMMAND`,
+            ...values.map((v) => {
+              const shell = numberField(v, 'shell');
+              const time = formatRunTime(now - numberField(v, 'started'));
+              return `${counter(v, 'pid', 5)} ${(shell > 0 ? String(shell) : '-').padStart(5)} ${field(v, 'state').padEnd(8)} ${time.padStart(7)}${extra(v)} ${field(v, 'command')}`;
+            }),
+          ];
+        });
       },
     },
 
@@ -730,6 +1045,7 @@ export const COMMANDS = new Map<string, Command>(
           ctx.print(`${command.usage.padEnd(28)} ${command.summary}`);
         }
         ctx.print(`Also: ${[...ALIASES].map(([alias, name]) => `${alias}=${name}`).join(' ')}`);
+        ctx.print('Join commands with | to hand the values of one to the next: list | where { size > 1000 } | sort -r size');
       },
     },
   } satisfies Record<string, Command>),

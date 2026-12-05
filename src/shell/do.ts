@@ -95,6 +95,7 @@ const EXAMPLES: [string, string][] = [
   ['Directory Work: contains: Projects/ (Game.js, Song.mod)\nRequest: play a happy tune', 'play C4 E4 G4 C5:400'],
   ['Directory Work: contains: Projects/ (Game.js)\nRequest: start the game', 'run Projects/Game.js'],
   ['Directory Work: contains: Notes.txt\nRequest: how full are the disks?', 'info'],
+  ['Directory Work: contains: Notes.txt, Projects/ (Game.js, Song.mod)\nRequest: which files here are bigger than 1000 bytes, largest first?', 'list | where { type == "file" && size > 1000 } | sort -r size'],
   ['Directory RAM: contains: nothing\nRequest: write a short poem about the sea', 'echo "Grey waves roll in, and the gulls cry over the sand."'],
   ['Directory Work: contains: Notes.txt\nRequest: what is the capital of France?', '; That is not something the Shell can do.'],
 ];
