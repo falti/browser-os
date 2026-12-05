@@ -1,4 +1,4 @@
-import { AiError, checkRequest, type AiRequest } from '../ai/service';
+import { AiError, checkRequest, type CheckedRequest } from '../ai/service';
 import { FsError, resolvePath, type FileSystem } from '../fs';
 import { checkChannel, checkSample, checkSlot, checkStart, checkTune, SoundError, type Note, type Sample } from '../sound/tune';
 import { GadgetError, parseContent, parseTitle, parseWindowSpec, type Gadget, type WindowEvent, type WindowSpec } from './gadgets';
@@ -50,7 +50,7 @@ export interface SoundHost {
  */
 export interface AiHost {
   /** Resolves with the whole answer; rejects with an AiError. */
-  ask(request: Required<AiRequest>): Promise<string>;
+  ask(request: CheckedRequest): Promise<string>;
 }
 
 /** What a running program is given by the system around it. */

@@ -109,6 +109,7 @@ const __bosMain = (() => {
         messages: system === undefined ? messages : [{ role: 'system', content: system }].concat(messages),
         maxTokens: options && options.maxTokens,
         temperature: options && options.temperature,
+        grammar: options && options.grammar,
       });
     },
   });

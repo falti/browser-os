@@ -29,10 +29,15 @@ export interface ProgramIO {
   print(text: string): void;
   /** Adds text to the last line written this way, without ending it; a newline begins the next. */
   write(text: string): void;
+  /** Shows a command line as if typed, after the Shell's prompt as it is now. */
+  echo(line: string): void;
   /** Shows `prompt` on the command line and resolves with the line the user enters. */
   input(prompt: string): Promise<string>;
-  /** Tell the window the program is over; with a text, it is shown as the reason. */
-  exit(error?: string): void;
+  /**
+   * Tell the window the program is over; with a text, it is shown as the reason. `then` are
+   * command lines the Shell runs next, shown as typed (see Shell.resume).
+   */
+  exit(error?: string, then?: string[]): void;
 }
 
 /** How many rows of output the window keeps while a program prints. */
@@ -104,6 +109,12 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
         append(text);
         keepNewest();
       },
+      echo: (line) => {
+        if (over) return;
+        open = null;
+        append(span('shell__prompt', shell.prompt), span('shell__in', line));
+        keepNewest();
+      },
       write: (text) => {
         if (over) return;
         text.split('\n').forEach((part, i) => {
@@ -119,7 +130,7 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
           answer = resolve;
           element.scrollTop = element.scrollHeight;
         }),
-      exit: (error) => {
+      exit: (error, then) => {
         if (over) return;
         over = true;
         open = null;
@@ -127,7 +138,7 @@ export function createShellView(shell: Shell, options: ShellViewOptions = {}): S
         answer = null;
         if (error !== undefined) append(error).className = 'shell-view__error';
         // A script that waited for the program goes on now, or stops if the program failed.
-        show(shell.resume(error !== undefined));
+        show(shell.resume(error !== undefined, then));
       },
     });
     if (!over) program = mine;

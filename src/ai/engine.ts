@@ -8,6 +8,8 @@ export interface GenerateOptions {
   /** The most tokens the answer may have. */
   maxTokens: number;
   temperature: number;
+  /** A grammar in llama.cpp's GBNF that the answer must follow; any text when not given. */
+  grammar?: string;
 }
 
 /**

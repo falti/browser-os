@@ -1,7 +1,13 @@
 import { FsError, resolvePath, type FileSystem } from '../fs';
 import { ALIASES, COMMANDS, ShellError, type CommandContext, type ShellHost } from './commands';
 import type { SysLog } from '../syslog';
-import { tokenize, type Token } from './tokenize';
+import { quote, tokenize, type Token } from './tokenize';
+
+/**
+ * Whether the Shell takes plain language: off, on (each line is a request for `do`, and
+ * lines that destroy something are agreed to first), or yolo (the same without asking).
+ */
+export type AiMode = 'off' | 'on' | 'yolo';
 
 export interface ShellResult {
   /** Text to show; lines are separated by newlines, with none at the end. */
@@ -38,6 +44,8 @@ interface Suspended {
   /** Index of the next line to run; as a number from 1 it is the line that started the program. */
   next: number;
   depth: number;
+  /** Lines handed to resume() rather than read from a file: each is shown as typed, and a failure ends them without a line number. */
+  echo?: boolean;
 }
 
 interface Redirect {
@@ -51,6 +59,8 @@ interface Redirect {
  */
 export class Shell {
   cwd: string;
+  /** In AI mode a line typed is a request in plain words; one that starts with "!" runs as it is. */
+  aiMode: AiMode = 'off';
   private readonly process: number;
   private readonly host: ShellHost;
   private readonly now: () => number;
@@ -72,10 +82,24 @@ export class Shell {
   }
 
   get prompt(): string {
-    return `${this.process}.${this.cwd}> `;
+    return `${this.aiMode === 'off' ? '' : 'AI '}${this.process}.${this.cwd}> `;
   }
 
   run(line: string): ShellResult {
+    if (this.aiMode !== 'off') {
+      const text = line.trim();
+      // "!" runs a line as it is; aishell stays reachable, or there would be no way back.
+      if (text.startsWith('!')) return this.runAt(text.slice(1), 0);
+      if (text !== '' && !/^aishell(\s|$)/i.test(text)) return this.runAt(`do ${quote(text)}`, 0);
+    }
+    return this.runAt(line, 0);
+  }
+
+  /**
+   * Runs a line as a command, also in AI mode: for lines that were chosen already, such as
+   * those `do` got from the model, or that a program hands to system().
+   */
+  runCommand(line: string): ShellResult {
     return this.runAt(line, 0);
   }
 
@@ -89,9 +113,14 @@ export class Shell {
    * on with their next lines, and the result is what those print; a script may start another
    * program and wait again. With `failed` (the program ended with an error or was stopped)
    * the scripts stop there instead, as after any failing line.
+   *
+   * `then` are command lines to run first, before any script goes on, each shown as typed
+   * (`do` hands over this way the lines from the first that starts a program). They may start
+   * a program themselves and wait again; a failing one stops the scripts behind it too.
    */
-  resume(failed = false): ShellResult {
+  resume(failed = false, then: string[] = []): ShellResult {
     const frames = this.suspended;
+    if (!failed && then.length > 0) frames.unshift({ lines: then, next: 0, depth: 0, echo: true });
     this.suspended = [];
     this.waiting = false;
     const lines: string[] = [];
@@ -109,7 +138,7 @@ export class Shell {
         sink.print(`Script stopped at line ${frame.next}`);
         continue;
       }
-      ok = this.runLines(frame.lines, frame.next, frame.depth, sink);
+      ok = this.runLines(frame.lines, frame.next, frame.depth, sink, frame.echo);
       if (this.waiting) {
         // Waiting again: the scripts further out wait behind what was just suspended.
         this.suspended.push(...frames.slice(i + 1));
@@ -123,18 +152,19 @@ export class Shell {
    * Runs the lines of a script from `start` on and stops at the first that fails. A line
    * that starts a program suspends the script: the rest is kept for resume().
    */
-  private runLines(lines: string[], start: number, depth: number, out: Sink): boolean {
+  private runLines(lines: string[], start: number, depth: number, out: Sink, echo = false): boolean {
     for (let i = start; i < lines.length; i++) {
       const waited = this.waiting;
+      if (echo) out.print(`${this.prompt}${lines[i]!}`);
       const result = this.runAt(lines[i]!, depth);
       if (result.clear) out.clear();
       if (result.output) out.print(result.output);
       if (!result.ok) {
-        out.print(`Script stopped at line ${i + 1}`);
+        if (!echo) out.print(`Script stopped at line ${i + 1}`);
         return false;
       }
       if (this.waiting && !waited) {
-        this.suspended.push({ lines, next: i + 1, depth });
+        this.suspended.push({ lines, next: i + 1, depth, echo });
         return true;
       }
     }
@@ -195,6 +225,12 @@ export class Shell {
         set cwd(path) {
           shell.cwd = path;
         },
+        get aiMode() {
+          return shell.aiMode;
+        },
+        set aiMode(mode) {
+          shell.aiMode = mode;
+        },
         print: (text) => lines.push(text),
         clear: () => {
           lines.length = 0;
@@ -213,6 +249,11 @@ export class Shell {
           const { compile } = this.host;
           if (!compile) throw new ShellError('compile: No window system');
           this.wait('compile', () => compile(source, output));
+        },
+        do: (request) => {
+          const { do: carry } = this.host;
+          if (!carry) throw new ShellError('do: No language model in this system');
+          this.wait('do', () => carry(request, { confirm: this.aiMode !== 'yolo' }));
         },
         ask: (messages) => {
           const { ask } = this.host;
