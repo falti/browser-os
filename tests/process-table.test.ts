@@ -271,6 +271,19 @@ describe('ps and kill in the Shell', () => {
     ]);
   });
 
+  it('knows the line it carries out, so ps can show its own Shell running it', () => {
+    let seen: string | null = 'never asked';
+    shell = new Shell(new FileSystem([new Volume('Work', new MemoryBackend(), { capacity: 1024 * 1024 })]), {
+      host: { processes: { list: () => ((seen = shell.current), []), kill: () => false } },
+    });
+    expect(shell.current).toBeNull();
+    run('ps -l  ');
+    expect(seen).toBe('ps -l');
+    expect(shell.current).toBeNull();
+    run('kill x');
+    expect(shell.current).toBeNull();
+  });
+
   it('kills by number, with break as the Amiga name', () => {
     list = [proc(3, 'a'), proc(4, 'b')];
     expect(run('kill 3').ok).toBe(true);

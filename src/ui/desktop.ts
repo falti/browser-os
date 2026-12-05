@@ -204,7 +204,13 @@ export function mountDesktop(
       host: {
         sound,
         processes: {
-          list: () => processTable.list().map((p) => ({ ...p, state: STATE_NAMES[p.state] })),
+          // The Shell that asks is carrying out the command that asks, `ps` itself: it shows so.
+          list: () =>
+            processTable.list().map((p) =>
+              p.pid === shellEntry.pid && p.state === 'input' && shell.current !== null
+                ? { ...p, state: STATE_NAMES.running, command: `${shellCommand(shell.cwd)}> ${shell.current}` }
+                : { ...p, state: STATE_NAMES[p.state] },
+            ),
           kill: (pid) => {
             const target = processTable.get(pid);
             if (!target) return false;
