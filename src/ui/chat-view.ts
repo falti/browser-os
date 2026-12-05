@@ -7,15 +7,13 @@ export interface ChatView {
   dispose(): void;
 }
 
-const SYSTEM =
-  'You are a friendly helper inside Browser OS, an operating system in the style of the Amiga Workbench that runs in a web browser. Answer briefly.';
-
 /**
  * The inside of the Chat window: a conversation with the language model. The question goes
  * in at the bottom, the answer appears above as it comes; Stop (or Escape) ends it. The
  * conversation lives as long as the window.
  */
-export function createChatView(ai: Ai, openModels: () => void): ChatView {
+/** `system` gives the system prompt for a question: what the model should know to answer it. */
+export function createChatView(ai: Ai, openModels: () => void, system: (question: string) => string): ChatView {
   const element = document.createElement('div');
   element.className = 'chat';
   element.innerHTML = `
@@ -70,7 +68,7 @@ export function createChatView(ai: Ai, openModels: () => void): ChatView {
     event.preventDefault();
     const question = input.value.trim();
     if (!question || answer) return;
-    const messages: ChatMessage[] = [{ role: 'system', content: SYSTEM }, ...conversation, { role: 'user', content: question }];
+    const messages: ChatMessage[] = [{ role: 'system', content: system(question) }, ...conversation, { role: 'user', content: question }];
     let reply: HTMLElement | null = null;
     let text = '';
     try {

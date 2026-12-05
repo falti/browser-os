@@ -178,7 +178,7 @@ ask how do I copy a file to RAM:?
 ai
 ```
 
-`ask` streams the answer into the Shell (Ctrl+C stops it; it knows the Shell's commands and the current directory), `ai` lists the models. **Chat** in the Tools menu (Alt+J) opens a conversation window; Escape or Stop ends an answer.
+`ask` streams the answer into the Shell (Ctrl+C stops it). It is told what Browser OS is, the current directory, the programs on the disks, the commands, and the parts of the built-in guide that fit the question; `help <topic>` shows you the same guide (`help` lists the topics). The Chat window gets the guide too. `ai` lists the models. **Chat** in the Tools menu (Alt+J) opens a conversation window; Escape or Stop ends an answer.
 
 **AI Shell** in the Tools menu, or `aishell` in any Shell, goes further: say what you want done in plain words, and the model chooses the commands and runs them as if you had typed them.
 
